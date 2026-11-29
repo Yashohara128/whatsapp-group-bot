@@ -1228,6 +1228,113 @@ function startWelcomeBatchScheduler(sock) {
                     console.log(`📩 [SAFE PM AUTO-REPLY] Sent once (24h cooldown) to ${chatId}`);
                     continue;
                 }
+                                const __rawTextEarly = String(extractMessageText(msg) || "").trim();
+                if (__rawTextEarly.toLowerCase().split(/\s+/)[0] === "/dupcheck" && String(chatId || "").endsWith("@g.us")) {
+                    const replyText = async (body) => {
+                        await sock.sendMessage(chatId, { text: body }, { quoted: msg });
+                    };
+                    const candidates = [
+                        msg.key?.participant,
+                        msg.key?.participantPn,
+                        msg?.participant,
+                        msg.key?.remoteJid
+                    ].filter(Boolean);
+                    const candidateDigits = new Set(
+                        candidates.map((j) => String(j).split("@")[0].split(":")[0].replace(/\D/g, "")).filter(Boolean)
+                    );
+                    let isAllowedAdmin = Boolean(msg.key?.fromMe);
+                    if (!isAllowedAdmin && Array.isArray(EXTRA_ADMINS)) {
+                        for (const d of candidateDigits) {
+                            if (EXTRA_ADMINS.includes(d)) {
+                                isAllowedAdmin = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!isAllowedAdmin) {
+                        try {
+                            const gMeta = await sock.groupMetadata(chatId);
+                            for (const p of gMeta?.participants || []) {
+                                if (p?.admin === "admin" || p?.admin === "superadmin") {
+                                    for (const pid of [p?.jid, p?.id, p?.lid].filter(Boolean)) {
+                                        const pd = String(pid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                                        if (candidates.includes(pid) || (pd && candidateDigits.has(pd))) {
+                                            isAllowedAdmin = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (isAllowedAdmin) break;
+                            }
+                        } catch (_) {}
+                    }
+                    if (!isAllowedAdmin) {
+                        await replyText("⚠️ *Admin Only Command* — `/dupcheck` can only be used by group admins.");
+                        continue;
+                    }
+
+                    const groupMemberKeys = [];
+                    for (const gid of TARGET_GROUP_IDS) {
+                        try {
+                            const meta = await sock.groupMetadata(gid);
+                            const keys = new Set();
+                            const adminKeys = new Set();
+                            for (const p of meta?.participants || []) {
+                                const isAdm = p?.admin === "admin" || p?.admin === "superadmin";
+                                for (const raw of [p?.jid, p?.id, p?.lid]) {
+                                    if (!raw) continue;
+                                    const s = String(raw);
+                                    const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                    const token = d ? `${s.endsWith("@lid") ? "lid" : "num"}:${d}` : s;
+                                    keys.add(token);
+                                    if (isAdm || (Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(d))) {
+                                        adminKeys.add(token);
+                                    }
+                                }
+                            }
+                            groupMemberKeys.push({ gid, subject: meta?.subject || gid, keys, adminKeys });
+                        } catch (e) {
+                            groupMemberKeys.push({ gid, subject: gid, keys: new Set(), adminKeys: new Set(), error: e?.message || String(e) });
+                        }
+                    }
+
+                    const tokenToGroups = new Map();
+                    for (const g of groupMemberKeys) {
+                        for (const tok of g.keys) {
+                            if (g.adminKeys.has(tok)) continue;
+                            if (!tokenToGroups.has(tok)) tokenToGroups.set(tok, []);
+                            tokenToGroups.get(tok).push(g.subject);
+                        }
+                    }
+
+                    const duplicates = [];
+                    for (const [tok, gList] of tokenToGroups.entries()) {
+                        const uniqueGroups = [...new Set(gList)];
+                        if (uniqueGroups.length > 1) {
+                            duplicates.push({ tok, groups: uniqueGroups });
+                        }
+                    }
+
+                    let report = `🔎 *IFSLS Duplicate Member Check (/dupcheck)*\n\n`;
+                    for (const g of groupMemberKeys) {
+                        report += `• *${g.subject}*: ${g.keys.size} entries${g.error ? ` ⚠️ (${g.error})` : ""}\n`;
+                    }
+                    report += `\n👥 *Duplicate Non-Admin Entries Found:* *${duplicates.length}*\n`;
+                    if (duplicates.length > 0) {
+                        const preview = duplicates.slice(0, 15);
+                        for (const item of preview) {
+                            report += `  - \`${item.tok}\` → ${item.groups.join(" | ")}\n`;
+                        }
+                        if (duplicates.length > 15) {
+                            report += `  ...and ${duplicates.length - 15} more.\n`;
+                        }
+                    } else {
+                        report += `  ✅ No cross-group duplicates detected among non-admin members.\n`;
+                    }
+
+                    await replyText(report.trim());
+                    continue;
+                }
                 if (!TARGET_GROUP_IDS.includes(chatId)) continue;
 
                 const text = extractMessageText(msg).trim();
