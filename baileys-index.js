@@ -254,6 +254,9 @@ const {
 } = require("./features");
 const { handleCutoffFeature } = require("./cutoffFeature");
 const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
+if (typeof fs === "undefined") { global.fs = require("fs"); }
+if (typeof path === "undefined") { global.path = require("path"); }
+
 
 const __knownNamesFile = path.join(__dirname, "known_usernames.json");
 const __dupKnownNames = global.__ifslsKnownNames || new Map();
@@ -1482,9 +1485,22 @@ function startWelcomeBatchScheduler(sock) {
                                 (p2.waUsername && p2.waUsername.trim()) ||
                                 "";
 
+                            const mentionJid =
+                                (p1.phoneDigits ? `${p1.phoneDigits}@s.whatsapp.net` : null) ||
+                                (p2.phoneDigits ? `${p2.phoneDigits}@s.whatsapp.net` : null) ||
+                                (p1.lidDigits ? `${p1.lidDigits}@lid` : null) ||
+                                (p2.lidDigits ? `${p2.lidDigits}@lid` : null);
+                            const mentionTag =
+                                (p1.phoneDigits ? `@${p1.phoneDigits}` : null) ||
+                                (p2.phoneDigits ? `@${p2.phoneDigits}` : null) ||
+                                (p1.lidDigits ? `@${p1.lidDigits}` : null) ||
+                                (p2.lidDigits ? `@${p2.lidDigits}` : null);
+
                             duplicateList.push({
                                 phoneDisplay,
-                                nameDisplay
+                                nameDisplay,
+                                mentionJid,
+                                mentionTag
                             });
                         }
                     }
@@ -1506,9 +1522,36 @@ function startWelcomeBatchScheduler(sock) {
                             text: `✅ No duplicate non-admin members found between *${g1.subject}* and *${g2.subject}*.`
                         });
                     } else {
-                        const chunkSize = 40;
+                        let currentChatParticipantSet = new Set();
+                        let currentChatParticipantList = [];
+                        try {
+                            const curMeta = await sock.groupMetadata(chatId);
+                            for (const cp of curMeta?.participants || []) {
+                                for (const cid of [cp?.jid, cp?.phoneNumber, cp?.id, cp?.lid].filter(Boolean)) {
+                                    const s = String(cid);
+                                    currentChatParticipantSet.add(s);
+                                    currentChatParticipantList.push(s);
+                                    const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                    if (d) currentChatParticipantSet.add(d);
+                                }
+                            }
+                        } catch (_) {}
+
+                        const resolveMentionTarget = (m) => {
+                            if (!m?.mentionJid) return null;
+                            if (currentChatParticipantSet.has(m.mentionJid)) return m.mentionJid;
+                            const d = String(m.mentionJid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d && currentChatParticipantSet.has(d)) {
+                                const found = currentChatParticipantList.find((x) => x.startsWith(d + "@"));
+                                if (found) return found;
+                            }
+                            return m.mentionJid;
+                        };
+
+                        const chunkSize = 25;
                         for (let i = 0; i < duplicateList.length; i += chunkSize) {
                             const slice = duplicateList.slice(i, i + chunkSize);
+                            const mentionsInChunk = [];
                             let partText = i === 0
                                 ? `📋 *DUPLICATE MEMBERS LIST (${duplicateList.length})*\n_Note: You have in all IFSLS group you are duplicate member._\n\n`
                                 : `📋 *DUPLICATE MEMBERS LIST (Cont. ${i + 1}-${i + slice.length})*\n_Note: You have in all IFSLS group you are duplicate member._\n\n`;
@@ -1516,12 +1559,20 @@ function startWelcomeBatchScheduler(sock) {
                             slice.forEach((m, idx) => {
                                 const num = i + idx + 1;
                                 const namePart = m.nameDisplay ? ` | *${m.nameDisplay}*` : "";
-                                partText += `${num}. *${m.phoneDisplay}*${namePart}\n`;
+                                const targetJid = resolveMentionTarget(m);
+                                const tagText = m.mentionTag || m.phoneDisplay;
+                                if (targetJid && !mentionsInChunk.includes(targetJid)) {
+                                    mentionsInChunk.push(targetJid);
+                                }
+                                partText += `${num}. ${tagText} (*${m.phoneDisplay}*)${namePart}\n`;
                             });
 
-                            await sock.sendMessage(chatId, { text: partText.trim() });
+                            await sock.sendMessage(chatId, {
+                                text: partText.trim(),
+                                mentions: mentionsInChunk
+                            });
                             if (i + chunkSize < duplicateList.length) {
-                                await new Promise((r) => setTimeout(r, 700));
+                                await new Promise((r) => setTimeout(r, 900));
                             }
                         }
                     }
