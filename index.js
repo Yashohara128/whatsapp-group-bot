@@ -190,10 +190,13 @@ if (typeof startWelcomeBatchScheduler === "function") {
 }
 
 
-const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
+const WELCOME_JOIN_DELAY_MS = 30 * 60 * 1000;
+const WELCOME_REST_GAP_MS = 15 * 60 * 1000;
+const WELCOME_CHECK_INTERVAL_MS = 30 * 1000;
 global.pendingWelcomeByGroup = global.pendingWelcomeByGroup || new Map();
 const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
 global.__welcomeBatchTimerStarted = global.__welcomeBatchTimerStarted || false;
+global.__lastWelcomeSentAt = global.__lastWelcomeSentAt || 0;
 
 function __getParticipantJid(p) {
     if (!p) return "";
@@ -217,14 +220,40 @@ function __isUserBlacklisted(jid) {
 }
 
 async function flushWelcomeBatches(sock) {
-    for (const [, usersMap] of pendingWelcomeByGroup.entries()) {
-        const users = Array.from(usersMap.values());
-        usersMap.clear();
-        if (users.length === 0) continue;
-        const blFn = typeof __isUserBlacklisted === "function"
-            ? __isUserBlacklisted
-            : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
-        await sendWelcomeInboxToUsers(sock, users, blFn);
+    const now = Date.now();
+    if (now - (global.__lastWelcomeSentAt || 0) < WELCOME_REST_GAP_MS) {
+        return;
+    }
+
+    const blFn = typeof __isUserBlacklisted === "function"
+        ? __isUserBlacklisted
+        : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
+
+    for (const [groupId, usersMap] of pendingWelcomeByGroup.entries()) {
+        if (!usersMap || usersMap.size === 0) continue;
+
+        for (const [userKey, userObj] of Array.from(usersMap.entries())) {
+            const joinedAt = (userObj && typeof userObj.joinedAt === "number")
+                ? userObj.joinedAt
+                : (now - WELCOME_JOIN_DELAY_MS);
+
+            if (now - joinedAt < WELCOME_JOIN_DELAY_MS) {
+                continue;
+            }
+
+            usersMap.delete(userKey);
+            if (usersMap.size === 0) {
+                pendingWelcomeByGroup.delete(groupId);
+            }
+
+            if (blFn && blFn(userObj?.jid)) {
+                continue;
+            }
+
+            await sendWelcomeInboxToUsers(sock, [userObj], blFn);
+            global.__lastWelcomeSentAt = Date.now();
+            return;
+        }
     }
 }
 
@@ -233,9 +262,8 @@ function startWelcomeBatchScheduler(sock) {
     global.__welcomeBatchTimerStarted = true;
     setInterval(() => {
         flushWelcomeBatches(sock).catch((e) => console.error("[welcome-timer]", e.message));
-    }, WELCOME_BATCH_INTERVAL_MS);
+    }, WELCOME_CHECK_INTERVAL_MS);
 }
-
 global.flushWelcomeBatches = flushWelcomeBatches;
 global.startWelcomeBatchScheduler = startWelcomeBatchScheduler;
 
@@ -1022,8 +1050,10 @@ async function startBot() {
         }
 
         
-const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
-const pendingWelcomeByGroup = new Map();
+const WELCOME_JOIN_DELAY_MS = 30 * 60 * 1000;
+const WELCOME_REST_GAP_MS = 15 * 60 * 1000;
+const WELCOME_CHECK_INTERVAL_MS = 30 * 1000;
+const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
 let welcomeBatchTimerStarted = false;
 
 function getParticipantJid(p) {
@@ -1048,23 +1078,13 @@ function isUserBlacklisted(jid) {
 }
 
 async function flushWelcomeBatches(sock) {
-    for (const [, usersMap] of pendingWelcomeByGroup.entries()) {
-        const users = Array.from(usersMap.values());
-        usersMap.clear();
-        if (users.length === 0) continue;
-        const blFn = typeof __isUserBlacklisted === "function"
-            ? __isUserBlacklisted
-            : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
-        await sendWelcomeInboxToUsers(sock, users, blFn);
-    }
+    return global.flushWelcomeBatches(sock);
 }
 
 function startWelcomeBatchScheduler(sock) {
     if (welcomeBatchTimerStarted) return;
     welcomeBatchTimerStarted = true;
-    setInterval(() => {
-        flushWelcomeBatches(sock).catch((e) => console.error("[welcome-timer]", e.message));
-    }, WELCOME_BATCH_INTERVAL_MS);
+    global.startWelcomeBatchScheduler(sock);
 }
 
                 if (connection === "open") {
