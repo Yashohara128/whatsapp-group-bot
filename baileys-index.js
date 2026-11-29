@@ -1480,13 +1480,13 @@ function startWelcomeBatchScheduler(sock) {
                         for (let i = 0; i < duplicateList.length; i += chunkSize) {
                             const slice = duplicateList.slice(i, i + chunkSize);
                             let partText = i === 0
-                                ? `📋 *DUPLICATE MEMBERS LIST (${duplicateList.length})*\n\n`
-                                : `📋 *DUPLICATE MEMBERS LIST (Cont. ${i + 1}-${i + slice.length})*\n\n`;
+                                ? `📋 *DUPLICATE MEMBERS LIST (${duplicateList.length})*\n_Note: You have in all IFSLS group you are duplicate member._\n\n`
+                                : `📋 *DUPLICATE MEMBERS LIST (Cont. ${i + 1}-${i + slice.length})*\n_Note: You have in all IFSLS group you are duplicate member._\n\n`;
 
                             slice.forEach((m, idx) => {
                                 const num = i + idx + 1;
                                 const namePart = m.nameDisplay ? ` | *${m.nameDisplay}*` : "";
-                                partText += `${num}. *${m.phoneDisplay}*${namePart} — you have in all IFSLS group you are duplicate member\n`;
+                                partText += `${num}. *${m.phoneDisplay}*${namePart}\n`;
                             });
 
                             await sock.sendMessage(chatId, { text: partText.trim() });
