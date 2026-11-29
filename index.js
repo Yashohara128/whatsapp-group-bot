@@ -1145,6 +1145,30 @@ function startWelcomeBatchScheduler(sock) {
                 } catch (_) {}
             }
 
+            const knownAdmins = { jids: new Set(), digits: new Set(), lids: new Set() };
+            try {
+                const candidateGroups = Array.isArray(TARGET_GROUP_IDS) ? TARGET_GROUP_IDS : [];
+                for (const gId of candidateGroups) {
+                    if (!gId || gId === groupId) continue;
+                    try {
+                        const meta = await sock.groupMetadata(gId);
+                        for (const p of meta?.participants || []) {
+                            if (p?.admin === "admin" || p?.admin === "superadmin") {
+                                const candidates = [p?.id, p?.jid, p?.lid].filter(Boolean);
+                                for (const c of candidates) {
+                                    const s = String(c);
+                                    knownAdmins.jids.add(s);
+                                    const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                    if (d) {
+                                        if (s.endsWith("@lid")) knownAdmins.lids.add(d);
+                                        else knownAdmins.digits.add(d);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_) {}
+                }
+            } catch (_) {}
             let currentGroupAdmins = { jids: new Set(), digits: new Set(), lids: new Set() };
             try {
                 const curMeta = await sock.groupMetadata(groupId);
@@ -1186,7 +1210,11 @@ function startWelcomeBatchScheduler(sock) {
                     currentGroupAdmins.jids.has(rawJid) ||
                     (rawLid && currentGroupAdmins.jids.has(rawLid)) ||
                     (d1 && (currentGroupAdmins.digits.has(d1) || currentGroupAdmins.lids.has(d1))) ||
-                    (d2 && (currentGroupAdmins.digits.has(d2) || currentGroupAdmins.lids.has(d2)));
+                    (d2 && (currentGroupAdmins.digits.has(d2) || currentGroupAdmins.lids.has(d2))) ||
+                    (rawJid && knownAdmins.jids.has(rawJid)) ||
+                    (rawLid && knownAdmins.jids.has(rawLid)) ||
+                    (d1 && (knownAdmins.digits.has(d1) || knownAdmins.lids.has(d1))) ||
+                    (d2 && (knownAdmins.digits.has(d2) || knownAdmins.lids.has(d2)));
                 if (isAdminUser) continue;
 
                 const alreadyInOtherGroup =
