@@ -245,8 +245,6 @@ const {
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
-const fs = require("fs");
-const path = require("path");
 const Groq = require("groq-sdk");
 
 const {
@@ -257,21 +255,53 @@ const {
 const { handleCutoffFeature } = require("./cutoffFeature");
 const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
 
+const __knownNamesFile = path.join(__dirname, "known_usernames.json");
 const __dupKnownNames = global.__ifslsKnownNames || new Map();
 global.__ifslsKnownNames = __dupKnownNames;
+
+try {
+    if (fs.existsSync(__knownNamesFile)) {
+        const rawJson = JSON.parse(fs.readFileSync(__knownNamesFile, "utf8"));
+        if (rawJson && typeof rawJson === "object") {
+            for (const [k, v] of Object.entries(rawJson)) {
+                if (k && v) __dupKnownNames.set(String(k), String(v));
+            }
+        }
+    }
+} catch (_) {}
+
+let __saveTimer = null;
+function __scheduleSaveKnownNames() {
+    if (__saveTimer) return;
+    __saveTimer = setTimeout(() => {
+        __saveTimer = null;
+        try {
+            const obj = Object.fromEntries(__dupKnownNames.entries());
+            fs.writeFileSync(__knownNamesFile, JSON.stringify(obj, null, 2), "utf8");
+        } catch (_) {}
+    }, 1500);
+}
+
 function __recordKnownName(jidLike, nameVal) {
     const cleanName = String(nameVal || "").trim();
     if (!cleanName || cleanName === "Unknown User") return;
+    let changed = false;
     for (const raw of (Array.isArray(jidLike) ? jidLike : [jidLike])) {
         if (!raw) continue;
         const s = String(raw);
         const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
-        if (d) __dupKnownNames.set(d, cleanName);
+        if (d && __dupKnownNames.get(d) !== cleanName) {
+            __dupKnownNames.set(d, cleanName);
+            changed = true;
+        }
     }
+    if (changed) __scheduleSaveKnownNames();
 }
+
 function __lookupKnownName(phoneDigits, lidDigits, fallbackMetaName) {
-    if (fallbackMetaName && String(fallbackMetaName).trim() && String(fallbackMetaName).trim() !== "Unknown User") {
-        return String(fallbackMetaName).trim();
+    const metaClean = String(fallbackMetaName || "").trim();
+    if (metaClean && metaClean !== "Unknown User") {
+        return metaClean;
     }
     if (phoneDigits && __dupKnownNames.has(phoneDigits)) return __dupKnownNames.get(phoneDigits);
     if (lidDigits && __dupKnownNames.has(lidDigits)) return __dupKnownNames.get(lidDigits);
