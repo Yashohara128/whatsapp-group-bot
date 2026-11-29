@@ -71,6 +71,7 @@ const stickerWarnings = new Map();
 const linkWarningTracker = new Map();
 const badWordWarningTracker = new Map();
 const spamTracker = new Map();
+const floodWarningTracker = new Map();
 const groupMetaCache = new Map();
 
 function digitsOnly(val) {
@@ -214,6 +215,54 @@ IFSLS ශිෂ්‍ය ණය යෝජනා ක්‍රමය සම්බ�
     return true;
 }
 
+
+function isForwardedOrVCardMessage(msg) {
+    const m = msg.message;
+    if (!m) return false;
+    const type = getContentType(m);
+    if (type === "contactMessage" || type === "contactsArrayMessage") return true;
+
+    const inner =
+        m[type] ||
+        m.extendedTextMessage ||
+        m.imageMessage ||
+        m.videoMessage ||
+        m.documentMessage ||
+        m.audioMessage ||
+        m.stickerMessage ||
+        null;
+
+    const ctx = inner && inner.contextInfo;
+    if (ctx && (ctx.isForwarded || Number(ctx.forwardingScore || 0) > 0)) {
+        return true;
+    }
+    return false;
+}
+
+function hasSensitiveData(text) {
+    const raw = String(text || "");
+    if (!raw.trim()) return null;
+
+    // 1. Phone numbers (LK mobile/landline or +94 / 07x / 01x)
+    const phoneRegex = /(?:\+94|0094|0)(?:7\d|11|21|23|24|25|26|27|31|32|33|34|35|36|37|38|41|45|47|51|52|54|55|57|63|65|66|67|81|91)[-\s]?\d{7}\b/;
+    if (phoneRegex.test(raw)) return "Phone Number";
+
+    // 2. Email address
+    const emailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/;
+    if (emailRegex.test(raw)) return "Email Address";
+
+    // 3. NIC number (Old 9 digits + V/X, or 12-digit NIC starting with 19/20)
+    const oldNicRegex = /\b\d{9}[VvXx]\b/;
+    const newNicRegex = /\b(?:19|20)\d{10}\b/;
+    if (oldNicRegex.test(raw) || newNicRegex.test(raw)) return "NIC / ID Number";
+
+    // 4. Username / Password keywords
+    const credKeywordRegex = /(?:^|[\s:;,.!?()\[\]"'-])(?:username|user\s*name|password|passcode|pwd)(?:$|[\s:;,.!?()\[\]"'-])/i;
+    if (credKeywordRegex.test(raw)) return "Username / Password";
+
+    return null;
+}
+
 async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
     cleanExpiredBans();
 
@@ -227,6 +276,43 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
 
     if (isAdmin) {
         return false;
+    }
+
+    // 0. Forwarded messages & vCard (Contact share) blocker
+    if (isForwardedOrVCardMessage(msg)) {
+        await tryDeleteMessage(sock, groupId, msg);
+        await sock.sendMessage(groupId, {
+            text: `⚠️ @${senderNum}, මෙම සමූහය තුළ Forwarded messages හෝ Contact Cards (vCard) යැවීම තහනම්!`,
+            mentions: senderJid ? [senderJid] : []
+        });
+        return true;
+    }
+
+    // 0.1 Sensitive data auto-delete & warn (Phone, ID/NIC, Email, Username/Password)
+    const sensitiveType = hasSensitiveData(text);
+    if (sensitiveType) {
+        await tryDeleteMessage(sock, groupId, msg);
+        await sock.sendMessage(groupId, {
+            text: `⚠️ @${senderNum}, Privacy ආරක්ෂාව සඳහා Phone Number, ID (NIC), Email, Username හෝ Password වැනි පෞද්ගලික තොරතුරු (${sensitiveType}) Group එකේ දාන්න එපා!`,
+            mentions: senderJid ? [senderJid] : []
+        });
+        return true;
+    }
+
+    // 0.2 Anti-flood protection (4+ messages within 5 seconds -> delete + warn)
+    const floodNow = Date.now();
+    const floodKey = `${groupId}_${senderJid}`;
+    const recentFlood = (floodWarningTracker.get(floodKey) || []).filter((ts) => floodNow - ts < 5000);
+    recentFlood.push(floodNow);
+    floodWarningTracker.set(floodKey, recentFlood);
+    if (recentFlood.length >= 4) {
+        floodWarningTracker.set(floodKey, []);
+        await tryDeleteMessage(sock, groupId, msg);
+        await sock.sendMessage(groupId, {
+            text: `⚠️ @${senderNum}, එකදිගට messages Flood කරන්න එපා! කරුණාකර සෙමින් message කරන්න.`,
+            mentions: senderJid ? [senderJid] : []
+        });
+        return true;
     }
 
     // 1. Sticker / GIF warning
