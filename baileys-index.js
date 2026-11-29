@@ -257,6 +257,28 @@ const {
 const { handleCutoffFeature } = require("./cutoffFeature");
 const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
 
+const __dupKnownNames = global.__ifslsKnownNames || new Map();
+global.__ifslsKnownNames = __dupKnownNames;
+function __recordKnownName(jidLike, nameVal) {
+    const cleanName = String(nameVal || "").trim();
+    if (!cleanName || cleanName === "Unknown User") return;
+    for (const raw of (Array.isArray(jidLike) ? jidLike : [jidLike])) {
+        if (!raw) continue;
+        const s = String(raw);
+        const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+        if (d) __dupKnownNames.set(d, cleanName);
+    }
+}
+function __lookupKnownName(phoneDigits, lidDigits, fallbackMetaName) {
+    if (fallbackMetaName && String(fallbackMetaName).trim() && String(fallbackMetaName).trim() !== "Unknown User") {
+        return String(fallbackMetaName).trim();
+    }
+    if (phoneDigits && __dupKnownNames.has(phoneDigits)) return __dupKnownNames.get(phoneDigits);
+    if (lidDigits && __dupKnownNames.has(lidDigits)) return __dupKnownNames.get(lidDigits);
+    return "";
+}
+
+
 const groqApiKey = process.env.GROQ_API_KEY;
 if (!groqApiKey) {
     console.warn("⚠️ [WARN] GROQ_API_KEY environment variable is not set!");
@@ -1313,11 +1335,13 @@ function startWelcomeBatchScheduler(sock) {
                                 adminKeys.add(personKey);
                             }
 
-                            const waUsername =
+                            const metaName =
                                 (p?.notify && String(p.notify).trim()) ||
                                 (p?.name && String(p.name).trim()) ||
                                 (p?.verifiedName && String(p.verifiedName).trim()) ||
-                                "Unknown User";
+                                "";
+                            if (metaName) __recordKnownName(rawIds, metaName);
+                            const waUsername = __lookupKnownName(phoneDigits, lidDigits, metaName);
 
                             if (!uniquePeople.has(personKey)) {
                                 uniquePeople.set(personKey, {
@@ -1386,9 +1410,9 @@ function startWelcomeBatchScheduler(sock) {
                             const rawPhone = p1.phoneDigits || p2.phoneDigits || "";
                             const phoneDisplay = rawPhone ? `+${rawPhone}` : "Unknown Number";
                             const nameDisplay =
-                                (p1.waUsername && p1.waUsername !== "Unknown User" ? p1.waUsername : null) ||
-                                (p2.waUsername && p2.waUsername !== "Unknown User" ? p2.waUsername : null) ||
-                                "Unknown User";
+                                (p1.waUsername && p1.waUsername.trim()) ||
+                                (p2.waUsername && p2.waUsername.trim()) ||
+                                "";
 
                             duplicateList.push({
                                 phoneDisplay,
@@ -1423,7 +1447,8 @@ function startWelcomeBatchScheduler(sock) {
 
                             slice.forEach((m, idx) => {
                                 const num = i + idx + 1;
-                                partText += `${num}. *${m.phoneDisplay}* | *${m.nameDisplay}* — you have in all IFSLS group you are duplicate member\n`;
+                                const namePart = m.nameDisplay ? ` | *${m.nameDisplay}*` : "";
+                                partText += `${num}. *${m.phoneDisplay}*${namePart} — you have in all IFSLS group you are duplicate member\n`;
                             });
 
                             await sock.sendMessage(chatId, { text: partText.trim() });
