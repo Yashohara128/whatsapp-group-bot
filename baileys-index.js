@@ -1456,9 +1456,11 @@ function startWelcomeBatchScheduler(sock) {
                     };
 
                     const snapshots = [];
-                    for (const gid of scanGroupIds) {
+                    for (const gid of TARGET_GROUP_IDS) {
+                        if (snapshots.length >= 2) break;
                         try {
-                            snapshots.push(await fetchGroupSnapshot(gid));
+                            const snap = await fetchGroupSnapshot(gid, true);
+                            if (snap) snapshots.push(snap);
                         } catch (e) {
                             snapshots.push({
                                 gid,
