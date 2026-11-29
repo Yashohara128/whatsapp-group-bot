@@ -1232,6 +1232,21 @@ function startWelcomeBatchScheduler(sock) {
                     };
                     await handleCommonQuestionAutoReply(fakeMsg, chatId, textLower);
                 }
+                const trimmedForCmd = text.replace(/^\s+/, "");
+                if (trimmedForCmd.startsWith("/")) {
+                    const senderJid = msg.key?.participant || msg.key?.remoteJid || "";
+                    const senderNum = String(senderJid).split("@")[0].replace(/\D/g, "") || "user";
+                    await sock.sendMessage(
+                        chatId,
+                        {
+                            text: `@${senderNum}\nඔයා type කරපු command එකනම් වැරදියි බලන්න මේ menu එකෙ ඔයා හොයන command එක තියද කියල☺️❤️`,
+                            mentions: senderJid ? [senderJid] : []
+                        },
+                        { quoted: msg }
+                    );
+                    await sock.sendMessage(chatId, { text: MENU_MESSAGE });
+                    continue;
+                }
             } catch (err) {
                 console.error("❌ Error handling Baileys message:", err);
             }
