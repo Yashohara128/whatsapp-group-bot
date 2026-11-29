@@ -1273,63 +1273,130 @@ function startWelcomeBatchScheduler(sock) {
                         continue;
                     }
 
-                    const groupMemberKeys = [];
+                    const groupMemberData = [];
                     for (const gid of TARGET_GROUP_IDS) {
                         try {
                             const meta = await sock.groupMetadata(gid);
-                            const keys = new Set();
-                            const adminKeys = new Set();
+                            const membersByPerson = new Map();
+                            const adminPersonKeys = new Set();
+
                             for (const p of meta?.participants || []) {
-                                const isAdm = p?.admin === "admin" || p?.admin === "superadmin";
-                                for (const raw of [p?.jid, p?.id, p?.lid]) {
-                                    if (!raw) continue;
-                                    const s = String(raw);
-                                    const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
-                                    const token = d ? `${s.endsWith("@lid") ? "lid" : "num"}:${d}` : s;
-                                    keys.add(token);
-                                    if (isAdm || (Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(d))) {
-                                        adminKeys.add(token);
+                                const rawIds = [p?.jid, p?.phoneNumber, p?.id, p?.lid].filter(Boolean).map(String);
+                                let phoneDigits = "";
+                                let lidDigits = "";
+                                for (const r of rawIds) {
+                                    const d = r.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                    if (!d) continue;
+                                    if (r.endsWith("@lid")) {
+                                        if (!lidDigits) lidDigits = d;
+                                    } else {
+                                        if (!phoneDigits) phoneDigits = d;
+                                    }
+                                }
+                                const personKey = phoneDigits ? `num:${phoneDigits}` : (lidDigits ? `lid:${lidDigits}` : rawIds[0]);
+                                if (!personKey) continue;
+
+                                const isAdm =
+                                    p?.admin === "admin" ||
+                                    p?.admin === "superadmin" ||
+                                    (phoneDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(phoneDigits)) ||
+                                    (lidDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(lidDigits));
+
+                                if (isAdm) {
+                                    adminPersonKeys.add(personKey);
+                                }
+
+                                const name =
+                                    p?.notify ||
+                                    p?.verifiedName ||
+                                    p?.name ||
+                                    (phoneDigits ? `+${phoneDigits}` : `LID:${lidDigits}`);
+
+                                if (!membersByPerson.has(personKey)) {
+                                    membersByPerson.set(personKey, {
+                                        personKey,
+                                        phoneDigits,
+                                        lidDigits,
+                                        name,
+                                        isAdm
+                                    });
+                                } else {
+                                    const cur = membersByPerson.get(personKey);
+                                    if (!cur.phoneDigits && phoneDigits) cur.phoneDigits = phoneDigits;
+                                    if (!cur.lidDigits && lidDigits) cur.lidDigits = lidDigits;
+                                    if (cur.name && cur.name.startsWith("LID:") && name && !name.startsWith("LID:")) {
+                                        cur.name = name;
                                     }
                                 }
                             }
-                            groupMemberKeys.push({ gid, subject: meta?.subject || gid, keys, adminKeys });
+
+                            groupMemberData.push({
+                                gid,
+                                subject: meta?.subject || gid,
+                                membersByPerson,
+                                adminPersonKeys
+                            });
                         } catch (e) {
-                            groupMemberKeys.push({ gid, subject: gid, keys: new Set(), adminKeys: new Set(), error: e?.message || String(e) });
+                            groupMemberData.push({
+                                gid,
+                                subject: gid,
+                                membersByPerson: new Map(),
+                                adminPersonKeys: new Set(),
+                                error: e?.message || String(e)
+                            });
                         }
                     }
 
-                    const tokenToGroups = new Map();
-                    for (const g of groupMemberKeys) {
-                        for (const tok of g.keys) {
-                            if (g.adminKeys.has(tok)) continue;
-                            if (!tokenToGroups.has(tok)) tokenToGroups.set(tok, []);
-                            tokenToGroups.get(tok).push(g.subject);
+                    const personToGroups = new Map();
+                    for (const g of groupMemberData) {
+                        for (const [pkey, info] of g.membersByPerson.entries()) {
+                            if (g.adminPersonKeys.has(pkey) || info.isAdm) continue;
+                            if (!personToGroups.has(pkey)) {
+                                personToGroups.set(pkey, {
+                                    info,
+                                    groups: []
+                                });
+                            }
+                            const entry = personToGroups.get(pkey);
+                            if (!entry.info.phoneDigits && info.phoneDigits) entry.info.phoneDigits = info.phoneDigits;
+                            if (!entry.info.lidDigits && info.lidDigits) entry.info.lidDigits = info.lidDigits;
+                            if (entry.info.name && entry.info.name.startsWith("LID:") && info.name && !info.name.startsWith("LID:")) {
+                                entry.info.name = info.name;
+                            }
+                            if (!entry.groups.includes(g.subject)) {
+                                entry.groups.push(g.subject);
+                            }
                         }
                     }
 
                     const duplicates = [];
-                    for (const [tok, gList] of tokenToGroups.entries()) {
-                        const uniqueGroups = [...new Set(gList)];
-                        if (uniqueGroups.length > 1) {
-                            duplicates.push({ tok, groups: uniqueGroups });
+                    for (const [, val] of personToGroups.entries()) {
+                        if (val.groups.length > 1) {
+                            duplicates.push(val);
                         }
                     }
 
-                    let report = `🔎 *IFSLS Duplicate Member Check (/dupcheck)*\n\n`;
-                    for (const g of groupMemberKeys) {
-                        report += `• *${g.subject}*: ${g.keys.size} entries${g.error ? ` ⚠️ (${g.error})` : ""}\n`;
+                    let report = `🔎 *IFSLS Duplicate Member Report (/dupcheck)*\n\n`;
+                    for (const g of groupMemberData) {
+                        const nonAdmCount = [...g.membersByPerson.keys()].filter((k) => !g.adminPersonKeys.has(k)).length;
+                        report += `• *${g.subject}*: ${g.membersByPerson.size} total (${nonAdmCount} members)${g.error ? ` ⚠️ (${g.error})` : ""}\n`;
                     }
-                    report += `\n👥 *Duplicate Non-Admin Entries Found:* *${duplicates.length}*\n`;
+                    report += `\n👥 *Members in 2+ Target Groups:* *${duplicates.length}*\n`;
+                    report += `_Note: WhatsApp hides phone numbers for LID-only participants unless exposed in metadata._\n\n`;
+
                     if (duplicates.length > 0) {
                         const preview = duplicates.slice(0, 15);
-                        for (const item of preview) {
-                            report += `  - \`${item.tok}\` → ${item.groups.join(" | ")}\n`;
-                        }
+                        preview.forEach((item, idx) => {
+                            const label = item.info.phoneDigits
+                                ? `+${item.info.phoneDigits}`
+                                : `${item.info.name} (LID: ${item.info.lidDigits || "N/A"})`;
+                            report += `${idx + 1}. *${label}*\n   ↳ Groups: ${item.groups.join(" | ")}\n`;
+                        });
                         if (duplicates.length > 15) {
-                            report += `  ...and ${duplicates.length - 15} more.\n`;
+                            report += `\n...and *${duplicates.length - 15}* more members in multiple groups.`;
                         }
                     } else {
-                        report += `  ✅ No cross-group duplicates detected among non-admin members.\n`;
+                        report += `✅ No cross-group duplicates detected among non-admin members.`;
                     }
 
                     await replyText(report.trim());
