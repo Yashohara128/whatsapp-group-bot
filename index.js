@@ -1,17 +1,417 @@
-const { Client, LocalAuth } = require("whatsapp-web.js");
-const qrcode = require("qrcode-terminal");
-const cron = require("node-cron");
 const fs = require("fs");
 const path = require("path");
+
+// GITHUB_94_BAILEYS_ENFORCED
+function isSriLankan(number) {
+    if (!number) return false;
+    return String(number).replace(/\D/g, "").startsWith("94");
+}
+
+async function resolveJoinPhoneNumber(sock, groupId, part) {
+    const candidates = [];
+    if (part && typeof part === "object") {
+        if (part.phoneNumber) candidates.push(String(part.phoneNumber));
+        if (part.pn) candidates.push(String(part.pn));
+        if (part.jid) candidates.push(String(part.jid));
+        if (part.id) candidates.push(String(part.id));
+    } else if (typeof part === "string") {
+        candidates.push(part);
+    }
+
+    for (const c of candidates) {
+        if (c.includes("@s.whatsapp.net")) {
+            const digits = c.split("@")[0].replace(/\D/g, "");
+            if (digits.length >= 7 && digits.length <= 15) return digits;
+        }
+    }
+
+    const rawId = typeof part === "string" ? part : (part?.id || part?.jid || "");
+    if (rawId.endsWith("@lid") && sock?.signalRepository?.lidMapping?.getPNForLID) {
+        try {
+            const pn = await sock.signalRepository.lidMapping.getPNForLID(rawId);
+            if (pn) {
+                const digits = String(pn).split("@")[0].replace(/\D/g, "");
+                if (digits.length >= 7 && digits.length <= 15) return digits;
+            }
+        } catch (_) {}
+    }
+
+    if (groupId && sock?.groupMetadata) {
+        try {
+            const meta = await sock.groupMetadata(groupId);
+            const found = (meta?.participants || []).find((m) => m.id === rawId || m.lid === rawId);
+            if (found?.phoneNumber) {
+                const digits = String(found.phoneNumber).split("@")[0].replace(/\D/g, "");
+                if (digits.length >= 7 && digits.length <= 15) return digits;
+            }
+            if (found?.id && found.id.endsWith("@s.whatsapp.net")) {
+                const digits = found.id.split("@")[0].replace(/\D/g, "");
+                if (digits.length >= 7 && digits.length <= 15) return digits;
+            }
+        } catch (_) {}
+    }
+
+    return null;
+}
+
+async function handleNonSriLankanOnGroupAdd(sock, groupId, participants) {
+    const kickedSet = new Set();
+    for (const part of participants || []) {
+        const userId = typeof part === "string" ? part : (part?.id || part?.jid);
+        if (!userId) continue;
+
+        const actualNumber = await resolveJoinPhoneNumber(sock, groupId, part);
+        if (actualNumber && !isSriLankan(actualNumber)) {
+            const name = (typeof part === "object" && (part.notify || part.name || part.pushName)) || userId.split("@")[0];
+            kickedSet.add(userId);
+            try {
+                await sock.sendMessage(groupId, {
+                    text: `🌍 @${userId.split("@")[0]} (*${name}*) Sorry, only Sri Lankan numbers (+94) are allowed in this group. You will be removed.`,
+                    mentions: [userId]
+                });
+            } catch (msgErr) {
+                console.error("⚠️ [NON-94 MSG FAILED]:", msgErr.message);
+            }
+            try {
+                await sock.groupParticipantsUpdate(groupId, [userId], "remove");
+                console.log("🚫 [NON-94 REMOVED]:", userId, "| Number:", actualNumber, "| Group:", groupId);
+            } catch (remErr) {
+                console.error("⚠️ [NON-94 REMOVE FAILED]:", userId, remErr.message);
+            }
+        }
+    }
+    return kickedSet;
+}
+
+function buildWelcomeForUser(digitsOrTag) {
+    const label = digitsOrTag || "student";
+    const firstMsg =
+        "🎓 *Welcome to IFSLS 11th INTAKE MAIN GROUP* 🎓\n\n" +
+        "👋 Hello / ආයුබෝවන් @" + label + ",\n\n" +
+        "Please follow these group guidelines to maintain a good learning environment.\n" +
+        "කරුණාකර සමූහයේ යහපැවැත්ම උදෙසා පහත නීති මාලාව පිළිපදින්න.\n\n" +
+        "*GROUP RULES / නීති මාලාව:*\n" +
+        "1️⃣ Be respectful to everyone.\n(සියලුම සාමාජිකයින්ට ගෞරවයෙන් සලකන්න.)\n\n" +
+        "2️⃣ 🚫 No Spamming or flooding messages.\n(අනවශ්‍ය පණිවිඩ යැවීමෙන් වළකින්න.)\n\n" +
+        "3️⃣ 🚫 No unauthorized links (Other WhatsApp groups, Telegram, Scam/Business links). Only educational links are allowed.\n(වෙනත් WhatsApp Group, Telegram හෝ ව්‍යාපාරික ලින්ක් දැමීම සපුරා තහනම්. අවසරලත් අධ්‍යාපනික ලින්ක් සඳහා පමණක් අවසර ඇත.)\n\n" +
+        "4️⃣ 🎓 For further questions regarding student loans, please contact the group admins. Please watch the YouTube playlist below for more information.\n(ශිෂ්‍ය ණය පිළිබඳ වැඩිදුර ප්‍රශ්න සඳහා සමූහයේ Admin වරුන් සම්බන්ධ කරගන්න. ණය පිළිබඳ සියලුම තොරතුරු දැනගැනීමට පහත YouTube Playlist එක අනිවාර්යයෙන්ම නරඹන්න.)\n" +
+        "📺 *YouTube Playlist:* https://youtube.com/playlist?list=PL-ZbzAh0pKykpa-odcUrDEg94PBbTQp9M&si=F9L3Spy-pLZJq31n\n\n" +
+        "⚠️ *Note:* Breaking these rules will result in an automatic permanent ban by the system.\n(මෙම නීති කඩකරන අයව පද්ධතිය මගින් ස්වයංක්‍රීයව සමූහයෙන් ඉවත් කරනු ලැබේ.)\n\n" +
+        "Thank you! / ස්තූතියි!\n" +
+        "🤖 _System Generated Message. Please do not reply._";
+
+    const secondMsg =
+        "🤖 *Smart Bot Commands IFSLS Group Only Don't Send Direct Message to this Number (ස්වයංක්‍රීය සහය)* 🤖\n\n" +
+        "ළමයි ඔයාලට ශිෂ්‍ය ණය ගැන අවශ්‍ය මූලික තොරතුරු ක්ෂණිකව Bot හරහා දැන් ලබාගන්න පුළුවන්. ඒ සඳහා *Group එක ඇතුළට ගොස්* / type කරලා පහත Commands ටයිප් කරලා send කරන්න.\n\n" +
+        "📌 */faq-si* - නිතර අසනු ලබන ප්‍රශ්න (සිංහල)\n" +
+        "📌 */faq-en* - නිතර අසනු ලබන ප්‍රශ්න (English)\n" +
+        "📊 */cutoff* - Z-Score based campus selection (previous intake students Z-Score අනුව, official cutoff පමණක් නොවේ)\n" +
+        "📌 */menu* - සියලුම විස්තර සහ Commands බලාගැනීමට.\n" +
+        "📌 */about* - IFSLS ගැන විස්තර.\n" +
+        "📌 */eligibility* - ණය ලබාගැනීමේ සුදුසුකම්.\n" +
+        "📌 */stipend* - ශිෂ්‍යාධාර දීමනා පිළිබඳව.\n" +
+        "📌 */conditions* - Degree හදාරන කාලය තුලදි පිලිපැදිය යුතු නීති.\n" +
+        "📌 */applycenters* - Apply කීරිමේ මධ්‍යස්ථාන පිළිබඳ විස්තර.\n" +
+        "📌 */applysteps* - අයදුම් කිරීමේ පියවර.\n" +
+        "📌 */afterapplysteps* - අයදුම් කිරීමෙන් පසු පියවර.\n" +
+        "📌 */ministrycontact* - Ministry Department එක contact කර ගැනීම සදහා\n\n" +
+        "📌 */ugccancel* - UGC Registration Cancel කිරීම සදහා\n" +
+        "📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n" +
+        "📌 */jobs* - Internships සහ Jobs විස්තර\n" + +
+        "📌 */boarding* - බෝඩිම් / Accommodation Web & Video\n\n" +
+        "📄 *Guide Books (භාෂා 3):*\n" +
+        "🇱🇰 */guidepdf-si* (සිංහල මාර්ගෝපදේශකය)\n" +
+        "🌍 */guidepdf-ta* (දෙමළ මාර්ගෝපදේශකය)\n" +
+        "🇬🇧 */guidepdf-en* (ඉංග්‍රීසි මාර්ගෝපදේශකය)\n\n" +
+        "🏫 *කැම්පස් වල ඔයාලට දෙන Degrees වලට අදාල විස්තර බලාගන්න අවශ්‍යනම් කැම්පස් එකේ නමට කලින් / දාලා campus නම ගෲප් එකට සෙන්ඩ් කරන්න.*\n" +
+        "(උදාහරණ: */sliit*, */nsbm*, */cinec*, */saegis*)\n\n" +
+        "💡 *දැන්ම Group එකට ගිහින් /menu කියලා Type කරලා බලන්නකො ළමයි!* 😎";
+
+    return { firstMsg, secondMsg };
+}
+
+async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
+    for (const u of list) {
+        if (checkBlacklistFn && checkBlacklistFn(u.jid)) continue;
+        const targetJid = u && u.jid ? String(u.jid) : (u && u.digits ? String(u.digits) + "@lid" : null);
+        if (!targetJid) continue;
+        const tagDigits = String((u && u.digits) || targetJid.split("@")[0] || "student").replace(/\D/g, "") || "student";
+        const { firstMsg, secondMsg } = buildWelcomeForUser(tagDigits);
+        let delivered = false;
+        try {
+            await sock.sendMessage(targetJid, { text: firstMsg });
+            await new Promise((r) => setTimeout(r, 2500));
+            await sock.sendMessage(targetJid, { text: secondMsg });
+            console.log("📩 [WELCOME DM SENT] To:", targetJid);
+            delivered = true;
+        } catch (err) {
+            console.error("⚠️ [WELCOME DM FAILED] To:", targetJid, ":", err.message);
+        }
+        if (!delivered && u && u.groupId) {
+            try {
+                const mentionText = "@" + tagDigits + "\n\n" + firstMsg + "\n\n" + secondMsg;
+                await sock.sendMessage(u.groupId, { text: mentionText, mentions: [targetJid] });
+                console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| User:", targetJid);
+            } catch (gErr) {
+                console.error("❌ [WELCOME FALLBACK ERROR]:", gErr.message);
+            }
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+    }
+}
+
+
+function __safeIsUserBlacklisted(jid) {
+    if (typeof isUserBlacklisted === "function" && isUserBlacklisted !== __safeIsUserBlacklisted) {
+        return global.isUserBlacklisted(jid);
+    }
+    if (!jid || typeof blacklistedUsers !== "object" || !blacklistedUsers) return false;
+    const now = Date.now();
+    const digits = String(jid).split("@")[0].split(":")[0].replace(/\D/g, "");
+    for (const [k, exp] of Object.entries(blacklistedUsers)) {
+        if (!exp || now > exp) continue;
+        const kDigits = String(k).split("@")[0].split(":")[0].replace(/\D/g, "");
+        if (k === jid || (digits && kDigits === digits)) return true;
+    }
+    return false;
+}
+global.isUserBlacklisted = __safeIsUserBlacklisted;
+
+
+function getParticipantJid(p) {
+    if (!p) return "";
+    if (typeof p === "string") return p;
+    return p.jid || p.id || p.lid || "";
+}
+global.getParticipantJid = getParticipantJid;
+
+if (typeof startWelcomeBatchScheduler === "function") {
+    global.startWelcomeBatchScheduler = startWelcomeBatchScheduler;
+}
+
+
+const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
+global.pendingWelcomeByGroup = global.pendingWelcomeByGroup || new Map();
+const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
+global.__welcomeBatchTimerStarted = global.__welcomeBatchTimerStarted || false;
+
+function __getParticipantJid(p) {
+    if (!p) return "";
+    if (typeof p === "string") return p;
+    return p.jid || p.id || p.lid || "";
+}
+
+function __getUserDigits(jid) {
+    return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+function __isUserBlacklisted(jid) {
+    if (!jid || typeof blacklistedUsers !== "object") return false;
+    const now = Date.now();
+    const digits = __getUserDigits(jid);
+    for (const [k, exp] of Object.entries(blacklistedUsers)) {
+        if (!exp || now > exp) continue;
+        if (k === jid || (digits && __getUserDigits(k) === digits)) return true;
+    }
+    return false;
+}
+
+async function flushWelcomeBatches(sock) {
+    for (const [, usersMap] of pendingWelcomeByGroup.entries()) {
+        const users = Array.from(usersMap.values());
+        usersMap.clear();
+        if (users.length === 0) continue;
+        const blFn = typeof __isUserBlacklisted === "function"
+            ? __isUserBlacklisted
+            : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
+        await sendWelcomeInboxToUsers(sock, users, blFn);
+    }
+}
+
+function startWelcomeBatchScheduler(sock) {
+    if (global.__welcomeBatchTimerStarted) return;
+    global.__welcomeBatchTimerStarted = true;
+    setInterval(() => {
+        flushWelcomeBatches(sock).catch((e) => console.error("[welcome-timer]", e.message));
+    }, WELCOME_BATCH_INTERVAL_MS);
+}
+
+global.flushWelcomeBatches = flushWelcomeBatches;
+global.startWelcomeBatchScheduler = startWelcomeBatchScheduler;
+
+const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason,
+    getContentType
+} = require("@whiskeysockets/baileys");
+const pino = require("pino");
+const qrcode = require("qrcode-terminal");
 const Groq = require("groq-sdk");
 
 const {
     handleCalculatorCommand,
-    handleAdminControlCommands,
-    buildBotStatusReport,
-    startScheduledReminders,
-    handleCommonQuestionAutoReply
+    handleCommonQuestionAutoReply,
+    buildBotStatusReport
 } = require("./features");
+const { handleCutoffFeature } = require("./cutoffFeature");
+const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
+
+// === INTAKE 12 SINGLE-GROUP RULE (NON-ADMIN ONLY) ===
+const INTAKE_12_GROUP_IDS = [
+    "120363432175899527@g.us",
+    "120363432480567113@g.us",
+];
+
+function __extractDigitsList(ids) {
+    const out = new Set();
+    for (const raw of ids) {
+        if (!raw) continue;
+        const s = String(raw);
+        out.add(s);
+        const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+        if (d) out.add(d);
+    }
+    return out;
+}
+
+async function __enforceIntake12SingleGroup(sock, update) {
+    try {
+        if (!update || update.action !== "add") return;
+        const groupId = update.id;
+        if (!groupId || !INTAKE_12_GROUP_IDS.includes(groupId)) return;
+
+        const targetMeta = await sock.groupMetadata(groupId);
+        const targetAdmins = new Set();
+        for (const p of targetMeta?.participants || []) {
+            if (p?.admin === "admin" || p?.admin === "superadmin") {
+                for (const id of [p?.jid, p?.phoneNumber, p?.id, p?.lid]) {
+                    if (id) {
+                        targetAdmins.add(String(id));
+                        const d = String(id).split("@")[0].split(":")[0].replace(/\D/g, "");
+                        if (d) targetAdmins.add(d);
+                    }
+                }
+            }
+        }
+
+        const otherIntake12Ids = INTAKE_12_GROUP_IDS.filter((id) => id !== groupId);
+        if (otherIntake12Ids.length === 0) return;
+
+        const otherSnapshots = [];
+        for (const ogid of otherIntake12Ids) {
+            try {
+                const ometa = await sock.groupMetadata(ogid);
+                const memberTokens = new Set();
+                for (const op of ometa?.participants || []) {
+                    for (const id of [op?.jid, op?.phoneNumber, op?.id, op?.lid]) {
+                        if (id) {
+                            memberTokens.add(String(id));
+                            const d = String(id).split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) memberTokens.add(d);
+                        }
+                    }
+                }
+                otherSnapshots.push({ ogid, subject: ometa?.subject || ogid, memberTokens });
+            } catch (_) {}
+        }
+
+        for (const participant of update.participants || []) {
+            const pStr = String(participant);
+            const pDigits = pStr.split("@")[0].split(":")[0].replace(/\D/g, "");
+            const tokens = __extractDigitsList([pStr, pDigits]);
+
+            let isAdmin = false;
+            for (const t of tokens) {
+                if (targetAdmins.has(t)) {
+                    isAdmin = true;
+                    break;
+                }
+            }
+            if (isAdmin) continue;
+
+            let matchedGroup = null;
+            for (const snap of otherSnapshots) {
+                for (const t of tokens) {
+                    if (snap.memberTokens.has(t)) {
+                        matchedGroup = snap.subject;
+                        break;
+                    }
+                }
+                if (matchedGroup) break;
+            }
+
+            if (matchedGroup) {
+                const tag = pDigits ? `@${pDigits}` : `@${pStr.split("@")[0]}`;
+                await sock.sendMessage(groupId, {
+                    text: `⚠️ ${tag} — ඔබ දැනටමත් *${matchedGroup}* (Intake 12) group එකේ සිටින බැවින්, Non-admin සාමාජිකයෙකුට එක Intake 12 group එකකට පමණක් සිටිය හැක.`,
+                    mentions: [pStr]
+                });
+                try {
+                    await sock.groupParticipantsUpdate(groupId, [pStr], "remove");
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+}
+
+if (typeof fs === "undefined") { global.fs = require("fs"); }
+if (typeof path === "undefined") { global.path = require("path"); }
+
+
+const __knownNamesFile = path.join(__dirname, "known_usernames.json");
+const __dupKnownNames = global.__ifslsKnownNames || new Map();
+global.__ifslsKnownNames = __dupKnownNames;
+
+try {
+    if (fs.existsSync(__knownNamesFile)) {
+        const rawJson = JSON.parse(fs.readFileSync(__knownNamesFile, "utf8"));
+        if (rawJson && typeof rawJson === "object") {
+            for (const [k, v] of Object.entries(rawJson)) {
+                if (k && v) __dupKnownNames.set(String(k), String(v));
+            }
+        }
+    }
+} catch (_) {}
+
+let __saveTimer = null;
+function __scheduleSaveKnownNames() {
+    if (__saveTimer) return;
+    __saveTimer = setTimeout(() => {
+        __saveTimer = null;
+        try {
+            const obj = Object.fromEntries(__dupKnownNames.entries());
+            fs.writeFileSync(__knownNamesFile, JSON.stringify(obj, null, 2), "utf8");
+        } catch (_) {}
+    }, 1500);
+}
+
+function __recordKnownName(jidLike, nameVal) {
+    const cleanName = String(nameVal || "").trim();
+    if (!cleanName || cleanName === "Unknown User") return;
+    let changed = false;
+    for (const raw of (Array.isArray(jidLike) ? jidLike : [jidLike])) {
+        if (!raw) continue;
+        const s = String(raw);
+        const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+        if (d && __dupKnownNames.get(d) !== cleanName) {
+            __dupKnownNames.set(d, cleanName);
+            changed = true;
+        }
+    }
+    if (changed) __scheduleSaveKnownNames();
+}
+
+function __lookupKnownName(phoneDigits, lidDigits, fallbackMetaName) {
+    const metaClean = String(fallbackMetaName || "").trim();
+    if (metaClean && metaClean !== "Unknown User") {
+        return metaClean;
+    }
+    if (phoneDigits && __dupKnownNames.has(phoneDigits)) return __dupKnownNames.get(phoneDigits);
+    if (lidDigits && __dupKnownNames.has(lidDigits)) return __dupKnownNames.get(lidDigits);
+    return "";
+}
+
 
 const groqApiKey = process.env.GROQ_API_KEY;
 if (!groqApiKey) {
@@ -19,15 +419,14 @@ if (!groqApiKey) {
 }
 const groq = new Groq({ apiKey: groqApiKey || "" });
 
-const stickerWarnings = {};
 const pmRepliedUsers = new Map();
 const pmCooldownTimestamps = new Map();
-const PM_COOLDOWN_MS = 86400000;
+const PM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 let englishGuide = "";
 let sinhalaGuide = "";
 
-async function loadGuides() {
+function loadGuides() {
     try {
         const enPath = path.join(__dirname, "ifsls-guide-en.txt");
         if (fs.existsSync(enPath)) {
@@ -56,60 +455,14 @@ async function loadGuides() {
 const TARGET_GROUP_IDS = [
     "120363427144307038@g.us",
     "120363428845309010@g.us",
-    "120363431402119738@g.us"
+    "120363431402119738@g.us",
+    "120363432175899527@g.us",
+    "120363432480567113@g.us",
 ];
-
-const EXTRA_ADMINS = [
-    "94722268122",
-    "94762068122",
-    "94761200261",
-    "94773751413",
-    "94710875268",
-    "94760630712",
-    "94765990540",
-    "94785325717",
-    "94751132588",
-    "94779483956",
-    "94760580735",
-    "94740868458",
-    "94771248970",
-    "94786215746",
-    "94764466939",
-    "185126747156564"
-];
-
-const ENABLE_AUTO_REMOVE = true;
-const SPAM_WINDOW_MS = 10 * 1000;
-const SPAM_LIMIT = 6;
-const BAD_WORDS = ["hutto", "uba", "thopi", "pakyala", "palayan", "pnnyo"];
-const BAN_DURATION_MS = 24 * 60 * 60 * 1000;
-
-function resolveChromiumPath() {
-    if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
-        return process.env.CHROME_PATH;
-    }
-    const candidates = [
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-        "/usr/bin/google-chrome",
-        "/usr/bin/google-chrome-stable"
-    ];
-    for (const p of candidates) {
-        if (fs.existsSync(p)) return p;
-    }
-    return undefined;
-}
-
-async function sendWithTimeout(client, chatId, content, options = {}, timeoutMs = 15000) {
-    return Promise.race([
-        client.sendMessage(chatId, content, options),
-        new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms sending to ${chatId}`)), timeoutMs)
-        )
-    ]);
-}
 
 const ifslsAnswers = {
+    "/faq-en": "📚 *IFSLS FREQUENTLY ASKED QUESTIONS (ENGLISH)* 📚\n\n*1️⃣ What is IFSLS?*\nIFSLS stands for the *Interest Free Student Loans Scheme*, implemented by the Ministry of Education, Higher Education and Vocational Education.\n• Main objective: Increase higher education opportunities in collaboration with Non-State Higher Education Institutes (NSHEIs), addressing the fact that state universities accommodate only ~25% of A/L qualified students.\n• The government provides an *interest-free loan* for market-oriented degree programs and bears the interest for the entire *12-year* loan period.\n\n*2️⃣ Who are eligible to submit an application to the IFSLS?*\nFor the academic year *2026/27 (11th Intake)*:\n• Passed G.C.E (A/L) in *2023, 2024, or 2025* and qualified for university entrance.\n• Minimum of simple *(S)* passes for all three subjects in one attempt (maximum 3 sittings in total).\n• Minimum of *30 marks* for the Common General Test (CGT) at any sitting (within 3 sittings), obtained at the time of interviews.\n• Minimum of a simple *(S)* pass for General English at G.C.E (A/L) OR English Language at G.C.E (O/L).\n• Age must be *25 years or below* by *September 27th, 2026*.\n\n*3️⃣ Why should I apply for IFSLS?*\n• Bridges the higher education gap with government financial support.\n• 100% interest-free loan for high-demand degree programs (government bears interest for 12 years).\n• Optional interest-free *stipend loan* up to *Rs. 300,000/-* for a 4-year program to cover living/additional expenses.\n\n*4️⃣ What are the available subject streams under IFSLS?*\n• Engineering & Technology\n• Information and Communication Technology (ICT)\n• Science\n• Management and Commerce\n• Humanities and Social Sciences\n\n*5️⃣ Does the Government/Bank pay the loan amount directly to me?*\n• *Course Fee:* No. Semester fees are paid by the bank directly to the respective NSHEI at the beginning of each semester.\n• *Stipend Loan:* Yes, if opted, it is paid directly to students quarterly at *Rs. 18,750/-* (Rs. 6,250/- per month) upon signing a bank voucher.\n\n*6️⃣ Do I have to bear the rest of the course fee on my own?*\n• No. NSHEIs have agreed to offer listed programs at the exact maximum course fee stated in the student guidebook without extra course fee charges.\n\n*7️⃣ Do I have to bear any other costs during my studies?*\nYes, in the following cases:\n• *Repeat Examinations:* Fees for repeating any failed compulsory subject.\n• *Bridging Course Fee:* Mandatory bridging course fees if applying for an ICT degree (without Physical Science stream or A/L ICT 'S' pass) or a Management degree (without Commerce stream or A/L Econ 'S' pass). Fees vary by NSHEI.\n\n*8️⃣ How do I apply for the Stipend loan?*\n• Selected students can opt for the stipend loan (added to the course fee loan) when signing the bank loan agreement.\n• Paid quarterly at *Rs. 18,750/-* (Rs. 6,250/- per month) by signing a bank slip upon Ministry recommendation.\n\n*9️⃣ What is the repayment procedure of the loan?*\n• Total loan period: *12 years*.\n• *Grace Period:* 1 year after completing the degree program before repayment starts.\n• *Repayment Duration:*\n  - 4-year degrees: *7 years* (84 equal installments).\n  - 3-year degrees: *8 years* (96 equal installments).\n\n*🔟 Do I have to pay back the interest of the loan?*\n• Generally *no*—the government bears the interest.\n• *Exception:* If you drop out/fail to complete studies midway, you must repay the outstanding capital (Semester fees + Stipend) *along with the interest* borne by the government up to settlement.\n\n*1️⃣1️⃣ What are my commitments during the study period under IFSLS?*\n• Sign agreements with both the Ministry of Education and the Bank.\n• Provide two guarantors: Mother/Father or close relative (1st guarantor) and a close relative/known person (2nd guarantor).\n• Obtain at least a *'C' pass* for every compulsory subject and maintain *80% attendance*.\n• Repeat any failed compulsory subject at your own cost and complete the degree within the 3 or 4-year timeframe.\n\n*1️⃣2️⃣ When will applications open for the 11th Intake?*\n• From *17.08.2026 to 12:00 midnight of 27.09.2026* (based on 2023, 2024, and 2025 A/L results).\n\n*1️⃣3️⃣ How do I apply?*\n• Apply online via *www.studentloans.mohe.gov.lk*.\n• Read the student handbook, register with NIC and A/L index number (password sent via email), arrange degree preferences in priority order, confirm accuracy, and click *\"Finalize\"* before the deadline.\n• Free/assisted access is also available at NODES, Provincial/Zonal ICT Centers, or Nanasala Centers (processing fee may apply).\n\n*1️⃣4️⃣ What documents are required?*\n*(Scanned originals prior to online interview; originals at physical registration)*\n• Signed printed copy of the online application.\n• Certification: Principal/authorized teacher (school candidates) OR Justice of the Peace/Commissioner for Oaths (private candidates).\n• Original NIC or Passport & Original Birth Certificate.\n• Original G.C.E (A/L) and G.C.E (O/L) certificates (plus relevant A/L certificate if CGT was passed in another year).\n• Original School Leaving Certificate & Grama Niladari Certificate.\n• Bridging course result sheet (if applicable).\n\n*1️⃣5️⃣ What happens after I submit an application?*\n• Merit-based selection using Z-score, preferences, and NSHEI capacity.\n• Online interview notifications sent via email within ~1 month after closing (list also published on the Ministry website).\n• Selected candidates receive an email with degree/NSHEI details and registration dates.\n\n*1️⃣6️⃣ When can I commence my degree under the 11th Intake?*\n• Registration takes place during *January–February 2027*, followed by enrollment according to each NSHEI's academic calendar.\n\n*1️⃣7️⃣ What makes me ineligible to apply?*\n• Sat G.C.E (A/L) on more than three (03) occasions.\n• Already selected/registered as an internal student for a state university degree (UGC), other state higher educational institute under an Act of Parliament, College of Education, full-time HND (SLIATE) / NDES (NAITA) of 3+ years, or 3-year diploma at a University College (UNIVOTEC).\n• Selected/registered for any other publicly funded degree or Ministry foreign scholarship degree.\n• Already registered for a full-time degree at an IFSLS-associated NSHEI, engaged in *full-time employment*, or already holding a Bachelor's degree/equivalent qualification.\n• Submitting *false information or forged documents* (results in immediate dismissal).",
+    "/faq-si": "📚 *IFSLS නිතර අසනු ලබන ප්‍රශ්න සහ පිළිතුරු (සිංහල)* 📚\n\n*1️⃣ IFSLS යනු කුමක්ද?*\nIFSLS යනු අධ්‍යාපන, උසස් අධ්‍යාපන සහ වෘත්තීය අධ්‍යාපන අමාත්‍යාංශය මඟින් ක්‍රියාත්මක කරන *පොලී රහිත ශිෂ්‍ය ණය යෝජනා ක්‍රමයයි (Interest Free Student Loans Scheme)*.\n• අරමුණ: රජයේ විශ්වවිද්‍යාල සඳහා ඇතුළත් කරගත හැක්කේ සුදුසුකම් ලබන සිසුන්ගෙන් ~25% ක් පමණක් වන බැවින්, රාජ්‍ය නොවන උසස් අධ්‍යාපන ආයතන (NSHEIs) සමඟ එක්ව සිසුන්ට උසස් අධ්‍යාපන අවස්ථා පුළුල් කිරීම.\n• රැකියා වෙළඳපොළේ ඉහළ ඉල්ලුමක් ඇති උපාධි හැදෑරීමට *100% පොලී රහිත ණයක්* ලබා දෙන අතර, සම්පූර්ණ *වසර 12ක* ණය කාලය තුළ පොලිය රජය විසින් දරයි.\n\n*2️⃣ IFSLS සඳහා අයදුම් කිරීමට සුදුසුකම් මොනවාද?*\n*2026/27 (11th Intake)* අධ්‍යයන වර්ෂය සඳහා:\n• *2023, 2024, හෝ 2025* වර්ෂවල අ.පො.ස (උ/පෙළ) විභාගයට පෙනී සිට විශ්වවිද්‍යාල ප්‍රවේශයට සුදුසුකම් ලබා තිබීම.\n• උපරිම වාර 3ක් ඇතුළත, එක් වරකදී විෂයයන් 3ටම අවම *'S'* සාමාර්ථ ලබා තිබීම.\n• ඕනෑම වාරයකදී (වාර 3 ඇතුළත) සාමාන්‍ය පොදු පරීක්ෂණයට (CGT) අවම *ලකුණු 30ක්* ලබා තිබීම (සම්මුඛ පරීක්ෂණ වන විට ප්‍රතිඵල නිකුත් වී තිබිය යුතුය).\n• උ/පෙළ සාමාන්‍ය ඉංග්‍රීසි (General English) හෝ සා/පෙළ ඉංග්‍රීසි විෂයට අවම *'S'* සාමාර්ථයක් තිබීම.\n• *2026 සැප්තැම්බර් 27* දිනට වයස *අවුරුදු 25 හෝ ඊට අඩු* වීම.\n\n*3️⃣ IFSLS සඳහා අයදුම් කළ යුත්තේ ඇයි?*\n• රජයේ කැම්පස් නොලැබුණු හෝ පෞද්ගලික විශ්වවිද්‍යාල ගාස්තු දැරීමට අපහසු සිසුන්ට රජයේ මූල්‍ය සහය ඇතිව උපාධියක් ලබා ගැනීමට.\n• වසර 12ක සම්පූර්ණ ණය කාලය සඳහාම පොලිය රජය විසින් ගෙවීම.\n• අමතර වියදම් සඳහා වසර 4ක උපාධියකට *රු. 300,000/-* දක්වා පොලී රහිත *ශිෂ්‍යාධාර ණයක් (Stipend)* ලබා ගැනීමේ හැකියාව.\n\n*4️⃣ IFSLS යටතේ හැදෑරිය හැකි විෂය ධාරාවන් මොනවාද?*\n• ඉංජිනේරු සහ තාක්ෂණවේදය (Engineering & Technology)\n• තොරතුරු හා සන්නිවේදන තාක්ෂණය (ICT)\n• විද්‍යා (Science)\n• කළමනාකරණය සහ වාණිජ (Management and Commerce)\n• මානව ශාස්ත්‍ර හා සමාජ විද්‍යා (Humanities and Social Sciences)\n\n*5️⃣ රජය/බැංකුව ණය මුදල කෙළින්ම මගේ අතට ගෙවනවාද?*\n• *පාඨමාලා ගාස්තුව:* නැත. එක් එක් සෙමෙස්ටරය ආරම්භයේදී බැංකුව විසින් අදාළ ආයතනයට (NSHEI) කෙළින්ම ගෙවනු ලැබේ.\n• *ශිෂ්‍යාධාර දීමනාව (Stipend):* ඔබ එය ඉල්ලුම් කර ඇත්නම්, බැංකු වවුචරයකට අත්සන් කිරීමෙන් පසු ත්‍රෛමාසිකව (මාස 3කට වරක්) *රු. 18,750/-* බැගින් (මාසිකව රු. 6,250/-) කෙළින්ම ඔබට ගෙවනු ලැබේ.\n\n*6️⃣ පාඨමාලා ගාස්තුවේ ඉතිරි කොටසක් මට අතින් ගෙවන්න සිදුවෙනවාද?*\n• නැත. ශිෂ්‍ය අත්පොතේ (Guidebook) සඳහන් උපරිම පාඨමාලා ගාස්තුවටම අදාළ උපාධිය ලබා දීමට NSHEI ආයතන එකඟ වී ඇති බැවින් අමතර පාඨමාලා ගාස්තු ගෙවීමට අවශ්‍ය නොවේ.\n\n*7️⃣ අධ්‍යයන කාලය තුළ වෙනත් වියදම් දැරීමට සිදුවෙනවාද?*\nඔව්, පහත අවස්ථාවලදී ඔබ විසින් ගෙවිය යුතුය:\n• *නැවත විභාග ගාස්තු (Repeat Exams):* අනිවාර්ය විෂයයක් අසමත් වුවහොත් නැවත විභාගයට පෙනී සිටීමේ ගාස්තු.\n• *ඈඳුනු පාඨමාලා ගාස්තු (Bridging Course):* උ/පෙළ භෞතික විද්‍යා හෝ ICT ('S') නොමැතිව ICT උපාධියකට අයදුම් කරන්නේ නම් හෝ වාණිජ විෂය ධාරාව / ආර්ථික විද්‍යාව ('S') නොමැතිව Management උපාධියකට අයදුම් කරන්නේ නම් අනිවාර්ය Bridging පාඨමාලාවේ ගාස්තුව (ආයතනය අනුව ගාස්තු වෙනස් වේ).\n\n*8️⃣ ශිෂ්‍යාධාර ණය (Stipend loan) සඳහා අයදුම් කරන්නේ කෙසේද?*\n• තේරී පත් වූ සිසුන් බැංකුව සමඟ ණය ගිවිසුම අත්සන් කරන විට තම කැමැත්ත පරිදි මෙය එකතු කරගත හැක.\n• අමාත්‍යාංශ නිර්දේශය මත බැංකු පත්‍රිකාවකට අත්සන් කර මාස 3කට වරක් *රු. 18,750/-* බැගින් ලබාගත හැක.\n\n*9️⃣ ණය ආපසු ගෙවීමේ ක්‍රියාවලිය කුමක්ද?*\n• සම්පූර්ණ ණය කාලය: *වසර 12කි*.\n• *සහන කාලය (Grace Period):* උපාධිය අවසන් වූ පසු *වසර 1ක* සහන කාලයක් ලැබේ.\n• *ආපසු ගෙවන කාලය:*\n  - වසර 4 උපාධි සඳහා: *වසර 7ක්* (සමාන වාරික 84ක්).\n  - වසර 3 උපාධි සඳහා: *වසර 8ක්* (සමාන වාරික 96ක්).\n\n*🔟 ණය මුදලේ පොලිය මට ගෙවන්න සිදුවෙනවාද?*\n• සාමාන්‍යයෙන් *නැත*—පොලිය රජය විසින් දරයි.\n• *විශේෂ අවස්ථාව:* යම් හේතුවක් මත පාඨමාලාව අතරමගදී අතහැරියහොත්, ඒ වන විට ගෙවා ඇති මුළු මුදල (සෙමෙස්ටර් ගාස්තු + ශිෂ්‍යාධාර) *සහ රජය විසින් දැරූ පොලියද* බැංකුවට ගෙවිය යුතුය.\n\n*1️⃣1️⃣ අධ්‍යයන කාලය තුළ මගේ වගකීම් (Commitments) මොනවාද?*\n• අමාත්‍යාංශය සමඟ ගිවිසුමක් සහ බැංකුව සමඟ වෙනම ණය ගිවිසුමක් අත්සන් කිරීම.\n• ඇපකරුවන් දෙදෙනෙකු ඉදිරිපත් කිරීම: මව/පියා හෝ සමීප ඥාතියෙකු (පළමු ඇපකරු) සහ සමීප ඥාතියෙකු/හඳුනන අයෙකු (දෙවන ඇපකරු).\n• සෑම අනිවාර්ය විෂයයකටම අවම *'C' සාමාර්ථයක්* ලබා ගැනීම සහ *80% පැමිණීම* පවත්වා ගැනීම.\n• විෂයයක් අසමත් වුවහොත් තම වියදමින් නැවත සමත් වී නියමිත වසර 3 හෝ 4 ඇතුළත උපාධිය සම්පූර්ණ කිරීම.\n\n*1️⃣2️⃣ 11th Intake සඳහා අයදුම්පත් භාරගන්නේ කවදාද?*\n• *2026.08.17 දින සිට 2026.09.27 මධ්‍යම රාත්‍රී 12:00 දක්වා* (2023, 2024, සහ 2025 උ/පෙළ ප්‍රතිඵල මත).\n\n*1️⃣3️⃣ අයදුම් කරන්නේ කෙසේද?*\n• *www.studentloans.mohe.gov.lk* වෙබ් අඩවිය හරහා Online අයදුම් කළ යුතුය.\n• ශිෂ්‍ය අත්පොත කියවා, NIC සහ උ/පෙළ විභාග අංකයෙන් Register වී (මුරපදය Email මඟින් ලැබේ), කැමැත්තේ අනුපිළිවෙලට උපාධි තෝරා, තොරතුරු තහවුරු කර *\"Finalize\"* click කරන්න.\n• අන්තර්ජාල පහසුකම් නොමැති නම් NODES, පළාත්/කලාපීය ICT මධ්‍යස්ථාන හෝ නැණසල මධ්‍යස්ථාන හරහා අයදුම් කළ හැක (සේවා ගාස්තුවක් අය විය හැක).\n\n*1️⃣4️⃣ අවශ්‍ය ලියකියවිලි මොනවාද?*\n*(Online සම්මුඛ පරීක්ෂණයට පෙර Scan පිටපත් ද, Physical ලියාපදිංචියේදී මුල් පිටපත් ද ඉදිරිපත් කළ යුතුය)*\n• අත්සන් කළ Online අයදුම්පතේ මුද්‍රිත පිටපත.\n• පාසල් අයදුම්කරුවෙකු නම් විදුහල්පති/බලයලත් ගුරුවරයෙකු සහතික කළ සහතිකය; පෞද්ගලික අයදුම්කරුවෙකු නම් සාම විනිසුරු (JP) / දිවුරුම් කොමසාරිස් සහතිකය.\n• ජාතික හැඳුනුම්පත (NIC) හෝ විදේශ ගමන් බලපත්‍රය (මුල් පිටපත) සහ මුල් උප්පැන්න සහතිකය.\n• අ.පො.ස (උ/පෙළ) සහ (සා/පෙළ) මුල් සහතික (CGT වෙනත් වර්ෂයක සමත් වී ඇත්නම් එම වර්ෂයේ උ/පෙළ සහතිකයද).\n• මුල් පාසල් හැරයාමේ සහතිකය සහ ග්‍රාම නිලධාරී සහතිකය.\n• Bridging පාඨමාලා ප්‍රතිඵල ලේඛනය (අදාළ නම්).\n\n*1️⃣5️⃣ අයදුම්පත යොමු කළ පසු කුමක් සිදුවේද?*\n• Z-ලකුණු, කැමැත්තේ අනුපිළිවෙල සහ ආයතනවල පුරප්පාඩු මත තෝරා ගැනීම සිදු කෙරේ.\n• අයදුම්පත් භාරගැනීම අවසන් වී මාසයක් පමණ ඇතුළත Online සම්මුඛ පරීක්ෂණ සඳහා Email මඟින් කැඳවනු ලැබේ (නාමලේඛනය වෙබ් අඩවියේද පළ කෙරේ).\n• තේරී පත් වූ සිසුන්ට උපාධිය, ආයතනය සහ ලියාපදිංචි දිනයන් Email මඟින් දැනුම් දෙනු ඇත.\n\n*1️⃣6️⃣ 11th Intake උපාධි පාඨමාලා ආරම්භ වන්නේ කවදාද?*\n• *2027 ජනවාරි - පෙබරවාරි* කාලය තුළ අදාළ NSHEI ආයතනවල ලියාපදිංචි වී, එම ආයතනවල අධ්‍යයන දින දර්ශනයට අනුව අධ්‍යයන කටයුතු ආරම්භ කෙරේ.\n\n*1️⃣7️⃣ අයදුම් කිරීමට නුසුදුසු (Ineligible) වන්නේ කවුද?*\n• අ.පො.ස (උ/පෙළ) විභාගයට තුන් වතාවකට (03) වඩා පෙනී සිට ඇති අය.\n• රජයේ විශ්වවිද්‍යාලයක (UGC), වෙනත් පාර්ලිමේන්තු පනතකින් ස්ථාපිත රාජ්‍ය උසස් අධ්‍යාපන ආයතනයක, විද්‍යාපීඨයක, වසර 3+ පූර්ණ කාලීන HND (SLIATE) / NDES (NAITA), හෝ විශ්වවිද්‍යාල විද්‍යාලයක (UNIVOTEC) වසර 3 ඩිප්ලෝමාවක අභ්‍යන්තර ශිෂ්‍යයෙකු ලෙස තේරී/ලියාපදිංචි වී ඇති අය.\n• රාජ්‍ය අරමුදල් යටතේ ක්‍රියාත්මක වෙනත් උපාධියකට හෝ අමාත්‍යාංශ විදේශ ශිෂ්‍යත්ව උපාධියකට තේරී/ලියාපදිංචි වී ඇති අය.\n• IFSLS හා සම්බන්ධ NSHEI ආයතනයක පූර්ණ කාලීන උපාධියකට දැනටමත් ලියාපදිංචි වී ඇති, *පූර්ණ කාලීන රැකියාවක* නියුතු, හෝ දැනටමත් උපාධියක්/සමාන සුදුසුකමක් ලබා ඇති අය.\n• *අසත්‍ය තොරතුරු හෝ ව්‍යාජ ලේඛන* ඉදිරිපත් කරන අය (එවැනි අය IFSLS සහ ආයතනයෙන් නෙරපා හරිනු ලැබේ).",
     "/about": "🎓 *IFSLS යනු කුමක්ද?*\nමෙය ශ්‍රී ලංකා රජය මගින් රාජ්‍ය නොවන විශ්වවිද්‍යාල වල උපාධියක් හැදෑරීම සඳහා සිසුන්ට ලබාදෙන 100% ක් පොලී රහිත ශිෂ්‍ය ණය යෝජනා ක්‍රමයකි.",
     "/ministrycontact": "🏛️ *MINISTRY OF HIGHER EDUCATION - CONTACT DETAILS* 🇱🇰\n\n🏢 *Non-State Higher Education Division (Ethul Kotte Office):*\n\n• *Address:* No. 980/4A, Wickramasinghe Place, Ethul Kotte, Sri Lanka\n\n• *Director (Student Loans):* +94 11 287 9724\n\n• *Student Loans Division:* +94 11 287 9727\n\n• *Assistant Director (Student Loans):* +94 11 287 9718\n\n• *Assistant Director (Admin):* +94 11 287 9723\n\n• *Subject Officers:* +94 70 355 5971 to +94 70 355 5979\n\n• *Fax:* +94 11 287 9719\n\n• *Whatsapp Messages Only:* +94703555974\n\n• *Email:* dsls@mohe.gov.lk / adsls@mohe.gov.lk\n\n• *Official Portal:* https://studentloans.mohe.gov.lk/loan_application/\n\n🏛️ *Main Ministry Office (Colombo 07):*\n\n• *Address:* No. 18, Ward Place, Colombo 07, Sri Lanka\n\n• *General Numbers:* +94 11 269 4486 / +94 11 269 7133 / +94 11 269 7721 / +94 11 269 1378\n\n• *Government Information Center:* 1919",
     "/eligibility": "✅ *මූලික සුදුසුකම්:*\n1️⃣ A/L වර්ෂ: 2023, 2024 හෝ 2025\n2️⃣ ප්‍රතිඵල: විෂයයන් 3ම එකවර සමත් වීම (අවම 'S' 3ක්).\n3️⃣ CGT ලකුණු: අවම 30ක්.\n4️⃣ ඉංග්‍රීසි: O/L හෝ A/L ඉංග්‍රීසි විෂයට අවම 'S' සාමාර්ථයක්.\n5️⃣ වයස: 2026 සැප්තැම්බර් 27 දිනට වයස 25 ට අඩු වීම.",
@@ -533,518 +886,78 @@ const campusAnswers = {
             "  ✔️ *සා/පෙළ:* ගණිතය සඳහා අවම 'S' සාමාර්ථයක්."
 };
 
-const spamTracker = new Map();
-const linkWarningTracker = new Map();
-const badWordWarningTracker = new Map();
+const MENU_MESSAGE =
+    `*🎓 IFSLS 2026/27 සම්පූර්ණ තොරතුරු මෙනුව 🎓*\n\n` +
+    `*පොදු තොරතුරු සඳහා පහත කමාන්ඩ් Type කරන්න:*\n` +
+    `📚 */faq-si* - නිතර අසනු ලබන ප්‍රශ්න සිංහල` + "\n" +
+    `📚 */faq-en* - නිතර අසනු ලබන ප්‍රශ්න English` + "\n" +
+    `📊 */cutoff* - Z-Score based campus selection (previous intake students Z-Score අනුව, official cutoff පමණක් නොවේ)` + "\n" +
+    `📘 */about* - IFSLS යනු කුමක්ද?\n` +
+    `✅ */eligibility* - මූලික සුදුසුකම්\n` +
+    `💰 */loan* - ණය මුදල සහ දීමනාව\n` +
+    `💰 */maxloan* - උපරිම ණය මුදල් සිමාව\n` +
+    `⏳ */repayment* - ණය ආපසු ගෙවීම\n` +
+    `❌ */disqualified* - අයදුම් කළ නොහැක්කේ කාටද?\n` +
+    `✍️ */guarantors* - ඇපකරුවන්\n` +
+    `🌉 */bridging* - ඈඳුනු පාඨමාලා කල යුතු අය\n` +
+    `🌉 */bridginginfo* - ඈඳුනු පාඨමාලා කරන්නේ කොහොමද?\n` +
+    `👤 */private* - Private අයදුම්කරුවන්\n` +
+    `📂 */documents* - සම්මුඛ පරීක්ෂණ ලියකියවිලි\n` +
+    `📌 */stipend* - ශිෂ්‍යාධාර දීමනා පිළිබඳව.\n` +
+    `📌 */conditions* - Degree හදාරන කාලය තුලදි පිලිපැදිය යුතු නීති.\n` +
+    `📌 */applycenters* - Apply කීරිමේ මධ්‍යස්ථාන පිළිබඳ විස්තර.\n` +
+    `📝 */applysteps* - අයදුම් කරන පියවර\n` +
+    `📝 */afterapplysteps* - අයදුම් කිරීමෙන් පසු \n` +
+    `📌 */specialnotes* - Interviews වලින් පසු වැදගත් විස්තර\n` +
+    `⏰ */deadline* - අවසන් දිනය\n` +
+    `✅ */ministrycontact* - Ministry Department එක contact කරන ආකාරය\n\n` +
+    `✅ */results* - IFSLS selection results check කරන ආකාරය \n\n` +
+    `📌 */onlinecertificate* - O/L & A/L Exam Certificates Online ගෙන්න ගන්නා ආකාරය \n` +
+    `📌 */coursechange* - Course Change Letter Format\n` +
+    `📌 */affidavit* - දිවුරුම් ප්‍රකාශයක් ලබා ගැනීම සදහා\n` +
+    `📌 */ugccancel* - UGC Registration Cancel කරන ආකාරය\n` +
+    `📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n` +
+    `📌 */jobs* - Internships සහ Jobs විස්තර \n` +
+    `📌 */boarding* - බෝඩිම් සොයාගන්නා ආකාරය / Accommodation Web & Video\n\n` +
+    `*📄 මාර්ගෝපදේශක PDF (භාෂා 3):*\n` +
+    `🇱🇰 */guidepdf-si* - සිංහල මාර්ගෝපදේශකය\n` +
+    `🌍 */guidepdf-ta* - දෙමළ මාර්ගෝපදේශකය\n` +
+    `🇬🇧 */guidepdf-en* - ඉංග්‍රීසි මාර්ගෝපදේශකය\n\n` +
+    `*🏫 කැම්පස් අනුව උපාධි සහ අදාළ A/L සුදුසුකම් බැලීමට පහත නම Type කරන්න:*\n` +
+    `*/sliit* | */nsbm* | */cinec* | */kiu*\n` +
+    `*/sltc* | */saegis* | */horizon* | */icbt*\n` +
+    `*/bci* | */icasl* | */esoft* | */siba*\n` +
+    `*/slita* | */niibs* | */ichem* | */lyc* | */bms*`;
 
-const BLACKLIST_FILE = "./blacklist.json";
-let blacklistedUsers = {};
+function extractMessageText(msg) {
+    const m = msg.message;
+    if (!m) return "";
+    const type = getContentType(m);
+    if (type === "conversation") return m.conversation || "";
+    if (type === "extendedTextMessage") return m.extendedTextMessage?.text || "";
+    if (type === "imageMessage") return m.imageMessage?.caption || "";
+    if (type === "videoMessage") return m.videoMessage?.caption || "";
+    return "";
+}
 
-if (fs.existsSync(BLACKLIST_FILE)) {
-    try {
-        blacklistedUsers = JSON.parse(fs.readFileSync(BLACKLIST_FILE, "utf-8"));
-    } catch (e) {
-        blacklistedUsers = {};
+async function askGroqAssistant(query) {
+    if (!groqApiKey) {
+        return "⚠️ AI service එක දැනට configure කර නැත (GROQ_API_KEY missing).";
     }
-}
 
-function saveBlacklist() {
-    try {
-        fs.writeFileSync(BLACKLIST_FILE, JSON.stringify(blacklistedUsers, null, 2));
-    } catch (e) {}
-}
-
-function cleanExpiredBans() {
-    const now = Date.now();
-    let updated = false;
-    for (let userId in blacklistedUsers) {
-        if (blacklistedUsers[userId] && now > blacklistedUsers[userId]) {
-            delete blacklistedUsers[userId];
-            updated = true;
-        }
-    }
-    if (updated) {
-        saveBlacklist();
-    }
-}
-
-const executablePath = resolveChromiumPath();
-
-const client = new Client({
-    authStrategy: new LocalAuth(),
-    authTimeoutMs: 120000,
-    puppeteer: {
-        headless: true,
-        ...(executablePath ? { executablePath } : {}),
-        args: [
-            "--no-sandbox",
-            "--disable-setuid-sandbox",
-            "--disable-dev-shm-usage",
-            "--disable-accelerated-2d-canvas",
-            "--no-first-run",
-            "--no-zygote",
-            "--disable-gpu",
-            "--disable-software-rasterizer",
-            "--disable-extensions"
-        ]
-    }
-});
-
-client.on("qr", (qr) => {
-    qrcode.generate(qr, { small: true });
-});
-
-client.on("loading_screen", (percent, message) => {
-    console.log("⏳ LOADING SCREEN:", percent, message);
-});
-
-let isReadyTriggered = false;
-
-client.on("authenticated", () => {
-    console.log("✅ WhatsApp authenticated");
-
-    startScheduledReminders(client, TARGET_GROUP_IDS, sendWithTimeout);
-
-    setTimeout(async () => {
-        if (isReadyTriggered) return;
-        try {
-            const page = client.pupPage;
-            if (!page) return;
-            const state = await page.evaluate(() => ({
-                hasWWebJS: Boolean(window.WWebJS),
-                href: window.location.href || ""
-            }));
-            if (state.hasWWebJS || state.href.includes("web.whatsapp.com")) {
-                isReadyTriggered = true;
-                console.log("⚡ [AUTO-READY] Bypassing Store hang -> Bot active!");
-                startScheduledReminders(client, TARGET_GROUP_IDS, sendWithTimeout);
-            }
-        } catch (_) {}
-    }, 15000);
-});
-
-client.on("auth_failure", (msg) => {
-    console.error("❌ AUTH FAILURE:", msg);
-});
-
-client.on("ready", async () => {
-    isReadyTriggered = true;
-    console.log("\n========================================");
-    console.log("🤖 BOT READY - SAFE QUEUE & ANTI-SPAM SYSTEM");
-    console.log("========================================");
-    console.log(`Working on ${TARGET_GROUP_IDS.length} Groups!`);
-});
-
-async function getContactInfo(id) {
-    try {
-        if (!id) return null;
-        const contact = await client.getContactById(id);
-        if (!contact) return null;
-        const actualId = contact.id && contact.id._serialized ? contact.id._serialized : "";
-        const actualNumber = actualId ? actualId.split("@")[0] : "";
-        const name = contact.pushname || contact.name || contact.shortName || "Unknown User";
-        return { contact, name, actualId, actualNumber };
-    } catch (error) {
-        return null;
-    }
-}
-
-function isSriLankan(number) {
-    if (!number) return false;
-    return number.startsWith("94");
-}
-
-async function directRemoveParticipant(groupId, participantId) {
-    try {
-        if (!ENABLE_AUTO_REMOVE) return false;
-        const result = await client.pupPage.evaluate(async (groupId, participantId) => {
-            try {
-                const WWebJS = window.WWebJS;
-                if (!WWebJS) return { success: false };
-                const chat = await WWebJS.getChat(groupId, { getAsModel: false });
-                if (!chat) return { success: false };
-
-                const resolved = await WWebJS.enforceLidAndPnRetrieval(participantId);
-                const lid = resolved && resolved.lid ? resolved.lid : null;
-                const phone = resolved && resolved.phone ? resolved.phone : null;
-
-                let participant = null;
-                if (lid && chat.groupMetadata && chat.groupMetadata.participants) participant = chat.groupMetadata.participants.get(lid._serialized);
-                if (!participant && phone && chat.groupMetadata && chat.groupMetadata.participants) participant = chat.groupMetadata.participants.get(phone._serialized);
-                if (!participant && chat.groupMetadata && chat.groupMetadata.participants) participant = chat.groupMetadata.participants.get(participantId);
-
-                if (!participant || participant.isAdmin || participant.isSuperAdmin) return { success: false };
-                await window.require("WAWebModifyParticipantsGroupAction").removeParticipants(chat, [participant]);
-                return { success: true };
-            } catch (error) {
-                return { success: false };
-            }
-        }, groupId, participantId);
-        return result && result.success;
-    } catch (error) {
-        return false;
-    }
-}
-
-const welcomeQueue = [];
-const queuedWelcomeUsers = new Set();
-let isProcessingWelcomeQueue = false;
-
-function buildWelcomeMessages(actualNumber) {
-    const firstMsg =
-        `🎓 *Welcome to IFSLS 11th INTAKE MAIN GROUP* 🎓\n\n` +
-        `👋 Hello / ආයුබෝවන් @${actualNumber},\n\n` +
-        `Please follow these group guidelines to maintain a good learning environment.\n` +
-        `කරුණාකර සමූහයේ යහපැවැත්ම උදෙසා පහත නීති මාලාව පිළිපදින්න.\n\n` +
-        `*GROUP RULES / නීති මාලාව:*\n` +
-        `1️⃣ Be respectful to everyone.\n(සියලුම සාමාජිකයින්ට ගෞරවයෙන් සලකන්න.)\n\n` +
-        `2️⃣ 🚫 No Spamming or flooding messages.\n(අනවශ්‍ය පණිවිඩ යැවීමෙන් වළකින්න.)\n\n` +
-        `3️⃣ 🚫 No unauthorized links (Other WhatsApp groups, Telegram, Scam/Business links). Only educational links are allowed.\n(වෙනත් WhatsApp Group, Telegram හෝ ව්‍යාපාරික ලින්ක් දැමීම සපුරා තහනම්. අවසරලත් අධ්‍යාපනික ලින්ක් සඳහා පමණක් අවසර ඇත.)\n\n` +
-        `4️⃣ 🎓 For further questions regarding student loans, please contact the group admins. Please watch the YouTube playlist below for more information.\n(ශිෂ්‍ය ණය පිළිබඳ වැඩිදුර ප්‍රශ්න සඳහා සමූහයේ Admin වරුන් සම්බන්ධ කරගන්න. ණය පිළිබඳ සියලුම තොරතුරු දැනගැනීමට පහත YouTube Playlist එක අනිවාර්යයෙන්ම නරඹන්න.)\n` +
-        `📺 *YouTube Playlist:* https://youtube.com/playlist?list=PL-ZbzAh0pKykpa-odcUrDEg94PBbTQp9M&si=F9L3Spy-pLZJq31n\n\n` +
-        `⚠️ *Note:* Breaking these rules will result in an automatic permanent ban by the system.\n(මෙම නීති කඩකරන අයව පද්ධතිය මගින් ස්වයංක්‍රීයව සමූහයෙන් ඉවත් කරනු ලැබේ.)\n\n` +
-        `Thank you! / ස්තූතියි!\n` +
-        `🤖 _System Generated Message. Please do not reply._`;
-
-    const secondMsg =
-        `🤖 *Smart Bot Commands IFSLS Group Only Don't Send Direct Message to this Number (ස්වයංක්‍රීය සහය)* 🤖\n\n` +
-        `ළමයි ඔයාලට ශිෂ්‍ය ණය ගැන අවශ්‍ය මූලික තොරතුරු ක්ෂණිකව Bot හරහා දැන් ලබාගන්න පුළුවන්. ඒ සඳහා *Group එක ඇතුළට ගොස්* / type කරලා පහත Commands ටයිප් කරලා send කරන්න.\n\n` +
-        `📌 */menu* - සියලුම විස්තර සහ Commands බලාගැනීමට.\n` +
-        `📌 */about* - IFSLS ගැන විස්තර.\n` +
-        `📌 */eligibility* - ණය ලබාගැනීමේ සුදුසුකම්.\n` +
-        `📌 */stipend* - ශිෂ්‍යාධාර දීමනා පිළිබඳව.\n` +
-        `📌 */conditions* - Degree හදාරන කාලය තුලදි පිලිපැදිය යුතු නීති.\n` +
-        `📌 */applycenters* - Apply කීරිමේ මධ්‍යස්ථාන පිළිබඳ විස්තර.\n` +
-        `📌 */applysteps* - අයදුම් කිරීමේ පියවර.\n` +
-        `📌 */afterapplysteps* - අයදුම් කිරීමෙන් පසු පියවර.\n` +
-        `📌 */ministrycontact* - Ministry Department එක contact කර ගැනීම සදහා\n\n` +
-        `✅ */results* - IFSLS selection results check කරන ආකාරය \n\n` +
-        `📌 */onlinecertificate* - O/L & A/L Exam Certificates Online ගෙන්වා ගැනීම සදහා\n` +
-        `📌 */coursechange* - Course Change Letter Format\n` +
-        `📌 */affidavit* - දිවුරුම් ප්‍රකාශයක් ලබා ගැනීම සදහා\n` +
-        `📌 */ugccancel* - UGC Registration Cancel කිරීම සදහා\n` +
-        `📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n` +
-        `📌 */jobs* - Internships සහ Jobs විස්තර\n` +
-        `📌 */boarding* - බෝඩිම් / Accommodation Web & Video\n\n` +
-        `📄 *Guide Books (භාෂා 3):*\n` +
-        `🇱🇰 */guidepdf-si* (සිංහල මාර්ගෝපදේශකය)\n` +
-        `🌍 */guidepdf-ta* (දෙමළ මාර්ගෝපදේශකය)\n` +
-        `🇬🇧 */guidepdf-en* (ඉංග්‍රීසි මාර්ගෝපදේශකය)\n\n` +
-        `🏫 *කැම්පස් වල ඔයාලට දෙන Degrees වලට අදාල විස්තර බලාගන්න අවශ්‍යනම් කැම්පස් එකේ නමට කලින් / දාලා campus නම ගෲප් එකට සෙන්ඩ් කරන්න.*\n` +
-        `(උදාහරණ: */sliit*, */nsbm*, */cinec*, */saegis*)\n\n` +
-        `💡 *දැන්ම Group එකට ගිහින් /menu කියලා Type කරලා බලන්නකො ළමයි!* 😎`;
-
-    return { firstMsg, secondMsg };
-}
-
-function enqueueWelcomeUser(userId, actualNumber, name) {
-    if (!userId || queuedWelcomeUsers.has(userId)) return;
-
-    const initialDelayMs = Math.floor(Math.random() * (60 - 30 + 1) + 30) * 60 * 1000;
-    const sendAfter = Date.now() + initialDelayMs;
-
-    queuedWelcomeUsers.add(userId);
-    welcomeQueue.push({
-        userId,
-        actualNumber,
-        name,
-        sendAfter
-    });
-
-    console.log(`⏳ [WELCOME QUEUE] ${name} (${actualNumber}) queued. Will start in ~${Math.round(initialDelayMs / 60000)} mins.`);
-    processWelcomeQueue();
-}
-
-async function processWelcomeQueue() {
-    if (isProcessingWelcomeQueue) return;
-    isProcessingWelcomeQueue = true;
+    const promptQuery = query || "Hello, can you help me with student loan details?";
+    const isSinhala = /[\u0D80-\u0DFF]/.test(promptQuery);
+    const languageInstruction = isSinhala
+        ? "Answer strictly in natural, clear, and conversational Sinhala."
+        : "Answer strictly in clear and professional English.";
 
     try {
-        while (welcomeQueue.length > 0) {
-            const task = welcomeQueue[0];
-            const now = Date.now();
-
-            if (now < task.sendAfter) {
-                await new Promise(resolve => setTimeout(resolve, 30000));
-                continue;
-            }
-
-            try {
-                const chat = await client.getChatById(task.userId);
-                const { firstMsg, secondMsg } = buildWelcomeMessages(task.actualNumber);
-
-                if (chat && typeof chat.sendStateTyping === "function") {
-                    try { await chat.sendStateTyping(); } catch (e) {}
-                }
-                await new Promise(resolve => setTimeout(resolve, 6000));
-                await sendWithTimeout(client, task.userId, firstMsg, { mentions: [task.userId] }, 15000);
-                console.log(`✅ First Welcome sent to: ${task.name} (${task.actualNumber})`);
-
-                await new Promise(resolve => setTimeout(resolve, 5000));
-                if (chat && typeof chat.sendStateTyping === "function") {
-                    try { await chat.sendStateTyping(); } catch (e) {}
-                }
-                await new Promise(resolve => setTimeout(resolve, 6000));
-                await sendWithTimeout(client, task.userId, secondMsg, {}, 15000);
-                console.log(`✅ Second Welcome sent to: ${task.name} (${task.actualNumber})`);
-            } catch (err) {
-                console.log(`⚠️ Failed to send welcome to ${task.userId}:`, err.message || err);
-            }
-
-            welcomeQueue.shift();
-            queuedWelcomeUsers.delete(task.userId);
-
-            if (welcomeQueue.length > 0) {
-                const nextGapMs = Math.floor(Math.random() * (12 - 5 + 1) + 5) * 60 * 1000;
-                console.log(`💤 [WELCOME QUEUE] Waiting ~${Math.round(nextGapMs / 60000)} mins before next welcome...`);
-                await new Promise(resolve => setTimeout(resolve, nextGapMs));
-            }
-        }
-    } finally {
-        isProcessingWelcomeQueue = false;
-    }
-}
-
-
-const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
-const pendingWelcomeByGroup = new Map();
-let welcomeBatchTimerStarted = false;
-
-async function flushWelcomeBatches(client) {
-    for (const [groupId, usersMap] of pendingWelcomeByGroup.entries()) {
-        const users = Array.from(usersMap.values());
-        usersMap.clear();
-        if (users.length === 0) continue;
-
-        const tagLine = users.map((u) => "@" + u.phone).join(" ");
-        const batchText = tagLine + "\n\n" + "ආයුබෝවන්! IFSLS Group BOT සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\nශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394";
-
-        try {
-            const chat = await client.getChatById(groupId);
-            await chat.sendMessage(batchText, { mentions: users.map((u) => u.contact).filter(Boolean) });
-            console.log("👋 [WELCOME BATCH SENT] Group:", groupId, "| Users:", users.length);
-        } catch (err) {
-            console.error("❌ [WELCOME BATCH ERROR] Group:", groupId, ":", err.message);
-        }
-    }
-}
-
-function startWelcomeBatchScheduler(client) {
-    if (welcomeBatchTimerStarted) return;
-    welcomeBatchTimerStarted = true;
-    setInterval(() => {
-        flushWelcomeBatches(client).catch((e) => console.error("[welcome-timer]", e.message));
-    }, WELCOME_BATCH_INTERVAL_MS);
-}
-
-client.on("group_join", async (notification) => {
-    try {
-        const groupId = notification.chatId;
-        if (!TARGET_GROUP_IDS.includes(groupId)) return;
-        startWelcomeBatchScheduler(client);
-        if (!pendingWelcomeByGroup.has(groupId)) {
-            pendingWelcomeByGroup.set(groupId, new Map());
-        }
-        const q = pendingWelcomeByGroup.get(groupId);
-        const ids = notification.recipientIds || [];
-        for (const id of ids) {
-            const phone = String(id || "").split("@")[0].replace(/\D/g, "");
-            let contact = null;
-            try { contact = await client.getContactById(id); } catch (_) {}
-            q.set(phone || id, { id, phone: phone || "member", contact });
-        }
-        console.log("🕒 [WELCOME QUEUED] Group:", groupId, "| Pending:", q.size);
-        return;
-    } catch (err) {
-        console.error("❌ [GROUP JOIN QUEUE ERROR]:", err.message);
-    }
-    try {
-        cleanExpiredBans();
-
-        const groupId = typeof notification.chatId === "object" ? notification.chatId._serialized : String(notification.chatId);
-        if (!TARGET_GROUP_IDS.includes(groupId)) return;
-
-        console.log(`\n📥 [GROUP JOIN DETECTED]`);
-        console.log(`📍 Group: ${groupId}`);
-
-        const users = notification.recipientIds || [];
-        for (const userId of users) {
-            if (client.info && client.info.wid && userId === client.info.wid._serialized) continue;
-
-            const info = await getContactInfo(userId);
-            if (!info) continue;
-
-            console.log(`👤 New Member: ${info.name} (${info.actualNumber})`);
-
-            let isBanned = false;
-            const now = Date.now();
-
-            for (let bannedId in blacklistedUsers) {
-                if ((bannedId === userId || bannedId.includes(info.actualNumber)) && now < blacklistedUsers[bannedId]) {
-                    isBanned = true;
-                    break;
-                }
-            }
-
-            if (isBanned) {
-                await client.sendMessage(groupId, `🚫 @${userId.split("@")[0]} (*${info.name}*), ඔබට තවමත් මෙම සමූහයට සම්බන්ධ වීමට කාලය පැමිණ නැත (ඔබගේ Ban කාලය තවම අවසන් වී නැත).`, { mentions: [userId] });
-                await directRemoveParticipant(groupId, userId);
-                continue;
-            }
-
-            if (!isSriLankan(info.actualNumber)) {
-                await client.sendMessage(groupId, `🌍 @${userId.split("@")[0]} (*${info.name}*) Sorry, only Sri Lankan numbers (+94) are allowed in this group. You will be removed.`, { mentions: [userId] });
-                await directRemoveParticipant(groupId, userId);
-                continue;
-            }
-
-            enqueueWelcomeUser(userId, info.actualNumber, info.name);
-        }
-    } catch (error) {
-        console.log("⚠️ Error in group_join event:", error);
-    }
-});
-
-async function checkIsAdmin(message, senderId, actualNumber) {
-    try {
-        const authorId = message.author || message.from || senderId || "";
-        const pureNumber = authorId.replace(/\D/g, "");
-
-        const isExtra = EXTRA_ADMINS.some(adminNum =>
-            pureNumber.includes(adminNum) ||
-            adminNum.includes(pureNumber) ||
-            (actualNumber && actualNumber.includes(adminNum))
-        );
-        if (isExtra) return true;
-
-        const chat = await message.getChat();
-        if (chat && chat.participants) {
-            const participant = chat.participants.find(p => {
-                const pSerialized = p.id._serialized || "";
-                const pUser = p.id.user || "";
-                return pSerialized.includes(pureNumber) || pureNumber.includes(pUser) || (actualNumber && pSerialized.includes(actualNumber));
-            });
-            if (participant && (participant.isAdmin || participant.isSuperAdmin)) return true;
-        }
-        return false;
-    } catch (e) {
-        return false;
-    }
-}
-
-
-async function handleInboxAutoReply(client, message) {
-    try {
-        if (!message || message.fromMe) return false;
-        const chat = await message.getChat();
-        if (chat.isGroup) return false;
-
-        const senderId = message.author || message.from;
-        if (!senderId || senderId === "status@broadcast") return false;
-
-        const now = Date.now();
-        if (pmRepliedUsers.has(senderId) && (now - pmRepliedUsers.get(senderId) < PM_COOLDOWN_MS)) {
-            return true;
-        }
-
-        const recent = (pmCooldownTimestamps.get(senderId) || []).filter((ts) => now - ts < 60 * 1000);
-        recent.push(now);
-        pmCooldownTimestamps.set(senderId, recent);
-        if (recent.length > 5) {
-            console.log("⚠️ [PM RATE LIMIT] Throttling rapid PMs from", senderId);
-            return true;
-        }
-
-        try { await chat.sendStateTyping(); } catch (_) {}
-        const delay = Math.floor(Math.random() * (6000 - 3000 + 1)) + 3000;
-        await new Promise((r) => setTimeout(r, delay));
-        try { await chat.clearState(); } catch (_) {}
-
-        await client.sendMessage(message.from, "ආයුබෝවන්! IFSLS Group BOT සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\nශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394");
-        pmRepliedUsers.set(senderId, now);
-        console.log("📩 [PM AUTO-REPLY SENT] To:", senderId);
-        return true;
-    } catch (err) {
-        console.error("❌ [PM AUTO-REPLY ERROR]:", err.message);
-        return false;
-    }
-}
-
-client.on("message", async (message) => {
-    if (await handleInboxAutoReply(client, message)) return;
-    try {
-        if (!message || message.fromMe || message.from === "status@broadcast") return;
-
-        const msgText = message.body ? message.body.trim() : "";
-        const textLower = msgText.toLowerCase();
-
-        let chat = null;
-        let isGroupChat = typeof message.from === "string" && message.from.endsWith("@g.us");
-        try {
-            chat = await message.getChat();
-            if (chat && typeof chat.isGroup === "boolean") {
-                isGroupChat = chat.isGroup;
-            }
-        } catch (chatErr) {
-            isGroupChat = typeof message.from === "string" && message.from.endsWith("@g.us");
-        }
-
-        if (!isGroupChat && !(typeof message.from === "string" && message.from.endsWith("@g.us"))) {
-            const senderId = message.from;
-            const now = Date.now();
-            const pmCooldownMs = 24 * 60 * 60 * 1000;
-
-            if (pmRepliedUsers.has(senderId) && (now - pmRepliedUsers.get(senderId) < pmCooldownMs)) {
-                return;
-            }
-
-            const recentPms = (pmCooldownTimestamps.get(senderId) || []).filter(ts => now - ts < 60 * 1000);
-            recentPms.push(now);
-            pmCooldownTimestamps.set(senderId, recentPms);
-            if (recentPms.length > 3) {
-                console.log(`⚠️ [PM RATE LIMIT] Throttling rapid PMs from ${senderId}`);
-                return;
-            }
-
-            const typingDelay = Math.floor(Math.random() * (8000 - 4000 + 1)) + 4000;
-            if (chat && typeof chat.sendStateTyping === "function") {
-                try { await chat.sendStateTyping(); } catch (e) {}
-            }
-            await new Promise(resolve => setTimeout(resolve, typingDelay));
-
-            const pmReplyText =
-                `ආයුබෝවන්! IFSLS Group එක සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n` +
-                `⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\n` +
-                `ශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊`;
-
-            await message.reply(pmReplyText);
-            pmRepliedUsers.set(senderId, now);
-            console.log(`📩 [SAFE PM AUTO-REPLY] Sent once (24h cooldown) to ${senderId}`);
-            return;
-        }
-
-        const isMentioned = message.mentionedIds && client.info?.wid && message.mentionedIds.includes(client.info.wid._serialized);
-        if (textLower.startsWith("/ai") || isMentioned) {
-            if (!groqApiKey) {
-                await message.reply("⚠️ AI service එක දැනට configure කර නැත (GROQ_API_KEY missing).");
-                return;
-            }
-
-            let query = msgText.replace(/^\/ai\s*/i, "").replace(/@\d+/g, "").trim();
-            if (!query) query = "Hello, can you help me with student loan details?";
-
-            const isSinhala = /[\u0D80-\u0DFF]/.test(query);
-            const languageInstruction = isSinhala
-                ? "Answer strictly in natural, clear, and conversational Sinhala."
-                : "Answer strictly in clear and professional English.";
-
-            try {
-                const completion = await groq.chat.completions.create({
-                    model: "openai/gpt-oss-20b",
-                    messages: [
-                        {
-                            role: "system",
-                            content: `You are a friendly, supportive, and warm AI assistant (like an older student or helpful senior admin friend in group) for the IFSLS (Interest Free Student Loan Scheme) student community in Sri Lanka.
+        const completion = await groq.chat.completions.create({
+            model: "openai/gpt-oss-20b",
+            messages: [
+                {
+                    role: "system",
+                    content: `You are a friendly, supportive, and warm AI assistant (like an older student or helpful senior admin friend in group) for the IFSLS (Interest Free Student Loan Scheme) student community in Sri Lanka.
 
 --- OFFICIAL IFSLS KNOWLEDGE BASE ---
 1. What is IFSLS: 100% interest-free government student loan scheme for non-state higher education degrees in Sri Lanka.
@@ -1077,380 +990,893 @@ Rules:
 2. Tone & Style: Be extremely lovely & friendly, warm, and supportive (like a helpful senior friend talking to junior students). Use appropriate friendly emojis (like 😊, 👍, 💙) to make students feel comfortable.
 3. Reply in clean plain text. Do NOT include unnecessary markdown symbols, code blocks, or weird formatting characters.
 4. Be accurate and precise based on the knowledge base above. Do not hallucinate. If the answer is not in the knowledge base find using these web site https://www.mohe.gov.lk/index.php?option=com_content&view=article&id=348%3Ainterest-free-student-loan-scheme&catid=48&Itemid=331&lang=en, politely state that you cannot find it and suggest contacting a group admin.`
-                        },
-                        { role: "user", content: query }
-                    ]
-                });
-                const replyText = completion.choices[0]?.message?.content || "⚠️ සමාවෙන්න මට මේ මොහොතේ උත්තර ලබා දීමට නොහැකි විය.";
-                await message.reply(replyText);
-            } catch (err) {
-                console.error("Groq Error:", err?.message || err);
-                await message.reply("⚠️ සමාවෙන්න මට මේ මොහොතේ උත්තර ලබා දීමට නොහැකි විය.");
-            }
-        }
+                },
+                { role: "user", content: promptQuery }
+            ]
+        });
+        return completion.choices[0]?.message?.content || "⚠️ සමාවෙන්න මට මේ මොහොතේ උත්තර ලබා දීමට නොහැකි විය.";
     } catch (err) {
-        console.error("Message handler error:", err);
-    }
-});
-
-client.on("message_create", async (message) => {
-    try {
-        const msgText = message.body ? message.body.trim() : "";
-        const textLower = msgText.toLowerCase();
-
-        if (textLower.startsWith("/broadcast") || textLower.startsWith("/boradcast")) {
-            const rawSender = message.author || message.from || "";
-            const senderDigits = rawSender.replace(/\D/g, "");
-
-            let contactDigits = "";
-            try {
-                const contact = await message.getContact();
-                contactDigits = (contact.number || contact.id.user || "").replace(/\D/g, "");
-            } catch (err) {}
-
-            console.log(`[BROADCAST ATTEMPT] SenderDigits: ${senderDigits} | ContactDigits: ${contactDigits}`);
-
-            const HARDCODED_ADMIN_LIDS = ["168182413316185"];
-
-            const isAdmin = HARDCODED_ADMIN_LIDS.includes(senderDigits) ||
-                            HARDCODED_ADMIN_LIDS.includes(contactDigits) ||
-                            EXTRA_ADMINS.some(admin => {
-                                const adminClean = admin.replace(/\D/g, "");
-                                return adminClean === senderDigits || adminClean === contactDigits;
-                            });
-
-            if (!isAdmin) {
-                console.log("❌ [BROADCAST DENIED] Not authorized.");
-                return;
-            }
-
-            console.log("✅ [BROADCAST AUTHORIZED] Sending update to groups...");
-
-            const textToSend = `📢🎓 *IFSLS 11th INTAKE – BOT & IMPORTANT UPDATES* 🎓📢
-
-ළමයි, Interviews අවසන් වීමත් සමඟ අපේ Smart Bot එකට අලුත් features සහ වැදගත් updates කිහිපයක් එකතු කරලා තියෙනවා! 🎉
-
-✨ *අලුත් Updates මොනවද?*
-📊 */results* – Selection Results Portal link එක සහ Intake 11 ප්‍රතිඵල (2026 දෙසැම්බර් මස බලාපොරොත්තු වන) පිළිබඳ විස්තර.
-📌 */specialnotes* – Interviews වලින් පසු Selection Results, Physical Registration සහ Appeals (අභියාචනා) ගැන වැදගත් උපදෙස්.
-🤖 */ai* (හෝ @mention) – ශිෂ්‍ය ණය (IFSLS) ගැන ඔයාලගේ ප්‍රශ්න වලට AI assistant හරහා පිළිතුරු ලබාගැනීමේ පහසුකම.
-🛡️ *Safe System & Anti-Spam* – Group එකේ  ආරක්ෂාව වෙනුවෙන් anti-spam සහ safe messaging rules තවදුරටත් වැඩිදියුණු කර ඇත.
-
-💬 *කොහොමද පාවිච්චි කරන්නේ?*
-• Group එක ඇතුළේ /menu කියලා type කරලා සියලුම commands බලාගන්න පුලුවන්.
-• ප්‍රශ්නයක් අහන්න ඕන නම් /ai [ඔයාගේ ප්‍රශ්නය] ලෙස type කරන්න (Ai limitations ඇති නිසා අනවශ්‍ය ලෙස එක දිගට messages යැවීමෙන් වළකින්න ⚠️).
-
-📩 Ministry එකෙන් එන Emails (Inbox + Spam) නිතර check කරන්න, නිල නිවේදන පමණක් විශ්වාස කරන්න! ✅
-📩 final results ලැබෙන තුරු තමාගේ personal details campus එක හරහා direct හුවමාරු කර ගැනීමෙන් වලකින්න!
-
-🎓 *IFSLS STUDENT ADMIN COMMUNITY*`;
-
-            let count = 0;
-            for (const groupId of TARGET_GROUP_IDS) {
-                try {
-                    console.log(`📤 [BROADCAST] Sending to ${groupId}...`);
-                    await sendWithTimeout(client, groupId, textToSend, { sendSeen: false }, 15000);
-                    count++;
-                    console.log(`✅ [BROADCAST] Sent to ${groupId} (Total: ${count})`);
-                    await new Promise(resolve => setTimeout(resolve, 5000));
-                } catch (err) {
-                    console.error(`❌ [BROADCAST ERROR] Group: ${groupId}`, err);
-                }
-            }
-
-            await message.reply(`✅ *Broadcast Complete!* Message sent to ${count}/${TARGET_GROUP_IDS.length} groups.`);
-            return;
-        }
-
-        const groupId = message.fromMe ? message.to : message.from;
-        if (!groupId || !groupId.endsWith("@g.us")) return;
-        if (!TARGET_GROUP_IDS.includes(groupId)) return;
-        if (message.fromMe) return;
-
-        const senderId = message.author || message.from;
-        const info = await getContactInfo(senderId);
-        if (!info) return;
-
-        const isAdmin = await checkIsAdmin(message, senderId, info.actualNumber);
-
-        console.log("\n----------------------------------------");
-        console.log(`📩 Group ID : ${groupId}`);
-        console.log(`👤 Name     : ${info.name} (${info.actualNumber})`);
-        console.log(`👑 Is Admin : ${isAdmin}`);
-        console.log(`💬 Type     : ${message.type}`);
-        console.log(`💬 Message  : ${message.body || "[Media / Sticker / Invite]"}`);
-        console.log("----------------------------------------");
-
-        const isSticker = message.type === "sticker";
-        const isGif = message.isGif || (message.type === "video" && message._data && message._data.isGif);
-
-        if (isSticker || isGif) {
-            if (isAdmin) {
-                console.log("👑 Admin sent a Sticker/GIF. Allowed.");
-                return;
-            }
-
-            const warningKey = `${groupId}_${senderId}`;
-
-            if (!stickerWarnings[warningKey]) {
-                stickerWarnings[warningKey] = 1;
-
-                const warningMsg = `⚠️ @${senderId.split("@")[0]}, මෙම සමූහය තුළ සාමාජිකයන් සදහා කරදරකාරී වන Stickers හෝ GIFs භාවිතය සිමා කර ඇත!\n\n` +
-                                   `📌 මෙය ඔබගේ **පළමු සහ අවසන් අනතුරු ඇඟවීමයි**. නැවත වතාවක් යොමු කලහොත් ඔබව සමූහයෙන් Automatically ඉවත් වෙනු ලැබේ.`;
-
-                await client.sendMessage(groupId, warningMsg, { mentions: [senderId] });
-            } else {
-                const removeMsg = `🚫 @${senderId.split("@")[0]} අනතුරු ඇඟවීම නොතකා නැවත Stickers/GIFs දැමූ නිසා සමූහයෙන් ඉවත් කර පැය 24 කට තහනම් කරන ලදී.`;
-                await client.sendMessage(groupId, removeMsg, { mentions: [senderId] });
-
-                await directRemoveParticipant(groupId, senderId);
-
-                const BAN_DURATION_24H = 24 * 60 * 60 * 1000;
-                blacklistedUsers[senderId] = Date.now() + BAN_DURATION_24H;
-                if (typeof saveBlacklist === "function") saveBlacklist();
-
-                delete stickerWarnings[warningKey];
-            }
-            return;
-        }
-
-        if (info.actualNumber && !isSriLankan(info.actualNumber)) {
-            const removed = await directRemoveParticipant(groupId, senderId);
-            if (removed) {
-                blacklistedUsers[senderId] = Date.now() + BAN_DURATION_MS;
-                if (info.actualId) blacklistedUsers[info.actualId] = Date.now() + BAN_DURATION_MS;
-                saveBlacklist();
-                await client.sendMessage(groupId, `🌍 @${senderId.split("@")[0]} (*${info.name}*) Sorry, only Sri Lankan numbers (+94) are allowed in this group. You will be removed.`, { mentions: [senderId] });
-            }
-            return;
-        }
-
-        const isNativeGroupInvite = message.type === "group_invite";
-        const strictLinkRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.(com|lk|org|net|gov|edu|io|me|info|co|biz|xyz|app|dev)(\/[^\s]*)?|chat\.whatsapp\.com\/[^\s]+)/i;
-        const hasLinkIndicator = isNativeGroupInvite || strictLinkRegex.test(message.body || "");
-
-        if (hasLinkIndicator) {
-            if (!isAdmin) {
-                const isTelegramLink = textLower.includes("t.me/") || textLower.includes("telegram.me/");
-                const isWhatsAppGroupLink = isNativeGroupInvite || textLower.includes("chat.whatsapp.com");
-
-                const isAllowedYT = textLower.includes("youtube.com") || textLower.includes("youtu.be");
-                const isAllowedDrive = textLower.includes("drive.google.com");
-                const isAllowedZoom = textLower.includes("zoom.us");
-                const isAllowedTeams = textLower.includes("teams.microsoft.com");
-                const isAllowedDocs = textLower.includes("docs.google.com");
-                const isAllowedForms = textLower.includes("forms.gle");
-                const isAllowedClassroom = textLower.includes("classroom.google.com");
-                const isAllowedMinistry = textLower.includes("studentloans.mohe.gov.lk") || textLower.includes("mohe.gov.lk");
-                const isAllowedFB = textLower.includes("facebook.com") || textLower.includes("fb.watch") || textLower.includes("fb.me");
-
-                const isAllowedEducationalLink = isAllowedYT || isAllowedDrive || isAllowedZoom || isAllowedTeams || isAllowedDocs || isAllowedForms || isAllowedClassroom || isAllowedMinistry || isAllowedFB;
-
-                const scamOrBusinessKeywords = ["earn money", "crypto", "forex", "business", "job opportunity", "free cash", "marketing", "signals", "trading", "invest", "lottery", "win cash", "fast money", "income"];
-                const containsScamOrBusiness = scamOrBusinessKeywords.some(keyword => textLower.includes(keyword));
-
-                let shouldBlock = false;
-                if (isTelegramLink) shouldBlock = true;
-                else if (containsScamOrBusiness) shouldBlock = true;
-                else if (isWhatsAppGroupLink) shouldBlock = true;
-                else if (!isAllowedEducationalLink) shouldBlock = true;
-
-                if (shouldBlock) {
-                    try { await message.delete(true); } catch (e) {}
-
-                    let warnings = linkWarningTracker.get(senderId) || 0;
-                    warnings++;
-                    linkWarningTracker.set(senderId, warnings);
-
-                    if (warnings === 1) {
-                        const warningMsg = `⚠️ @${senderId.split("@")[0]} (*${info.name}*)\n` +
-                                           `මෙම කණ්ඩායම තුළ වෙනත් WhatsApp Group ලින්ක්, ටෙලිග්‍රෑම් ලින්ක් හෝ ව්‍යාපාරික දේවල් Share කිරීම තහනම්! ඔයාට group link share කරගන්න අවශ්‍යනම් group admin කෙනෙක් හරහා යොමු කරන්න 🤠.\n\n` +
-                                           `මෙය ඔබගේ *පළමු අවවාදයයි*. නැවත දැමුවහොත් ගෲප් එකෙන් ඉවත් කරනු ලැබේ කරුණාකර link එක group එකෙන් ඉවත් කරගන්න. 🚫\n\n` +
-                                           `ඔබට මෙම සමූහය සඳහා අවසර ඇති links වනුයේ පහත සඳහන් links පමණී:\n` +
-                                           `• studentloans.mohe.gov.lk\n` +
-                                           `• youtube.com\n` +
-                                           `• drive.google.com\n` +
-                                           `• zoom.us\n` +
-                                           `• teams.microsoft.com\n` +
-                                           `• docs.google.com\n` +
-                                           `• forms.gle\n` +
-                                           `• classroom.google.com\n` +
-                                           `• facebook.com`;
-
-                        await client.sendMessage(groupId, warningMsg, { mentions: [senderId] });
-                    } else {
-                        const removed = await directRemoveParticipant(groupId, senderId);
-                        if (removed) {
-                            blacklistedUsers[senderId] = Date.now() + BAN_DURATION_MS;
-                            if (info.actualId) blacklistedUsers[info.actualId] = Date.now() + BAN_DURATION_MS;
-                            saveBlacklist();
-                            if (ENABLE_AUTO_REMOVE) {
-                                await client.sendMessage(groupId, `🚫 @${senderId.split("@")[0]} (*${info.name}*) අවවාද නොතකා නැවත තහනම් ලින්ක් දැමූ නිසා පැය 24කට ගෲප් එකෙන් ඉවත් කරන ලදී.`, { mentions: [senderId] });
-                            }
-                        }
-                    }
-                    return;
-                }
-            }
-        }
-
-        const containsBadWord = BAD_WORDS.some(word => textLower.includes(word.toLowerCase()));
-        if (containsBadWord) {
-            if (!isAdmin) {
-                try { await message.delete(true); } catch (e) {}
-                let warnings = badWordWarningTracker.get(senderId) || 0;
-                warnings++;
-                badWordWarningTracker.set(senderId, warnings);
-
-                if (warnings === 1) {
-                    await client.sendMessage(groupId, `⚠️ @${senderId.split("@")[0]} (*${info.name}*)\nමෙම කණ්ඩායම තුළ අපහාසාත්මක හෝ තහනම් වචන භාවිතය තහනම්! මෙය ඔබගේ *පළමු අවවාදයයි*. නැවත එවැනි වචන භාවිත කළහොත් ගෲප් එකෙන් ඉවත් කරනු ලැබේ. 🤬`, { mentions: [senderId] });
-                } else {
-                    const removed = await directRemoveParticipant(groupId, senderId);
-                    if (removed) {
-                        blacklistedUsers[senderId] = Date.now() + BAN_DURATION_MS;
-                        if (info.actualId) blacklistedUsers[info.actualId] = Date.now() + BAN_DURATION_MS;
-                        saveBlacklist();
-                        if (ENABLE_AUTO_REMOVE) {
-                            await client.sendMessage(groupId, `🚫 @${senderId.split("@")[0]} (*${info.name}*) අවවාද නොතකා නැවත අපහාසාත්මක වචන භාවිත කළ නිසා පැය 24කට ගෲප් එකෙන් ඉවත් කරන ලදී.`, { mentions: [senderId] });
-                        }
-                    }
-                }
-            }
-            return;
-        }
-
-        const isStatusMention = textLower.includes("mentioned this group") ||
-                                textLower.includes("in a status") ||
-                                textLower.includes("තත්වයක් තුළ මෙම සමූහය");
-
-        if (isStatusMention) {
-            if (!isAdmin) {
-                try { await message.delete(true); } catch (e) {}
-
-                const removed = await directRemoveParticipant(groupId, senderId);
-                if (removed) {
-                    blacklistedUsers[senderId] = Date.now() + BAN_DURATION_MS;
-                    if (info.actualId) blacklistedUsers[info.actualId] = Date.now() + BAN_DURATION_MS;
-                    saveBlacklist();
-                    if (ENABLE_AUTO_REMOVE) {
-                        await client.sendMessage(groupId, `🚫 @${senderId.split("@")[0]} (*${info.name}*)\nGroup එක Status වල Mention කිරීම තහනම් බැවින් පැය 24කට ඔබව ඉවත් කරන ලදී.`, { mentions: [senderId] });
-                    }
-                }
-                return;
-            }
-        }
-
-        const msgCommand = textLower.trim();
-
-        if (msgCommand === "/menu" || msgCommand === "/help") {
-            const menuMsg = `*🎓 IFSLS 2026/27 සම්පූර්ණ තොරතුරු මෙනුව 🎓*\n\n` +
-                            `*පොදු තොරතුරු සඳහා පහත කමාන්ඩ් Type කරන්න:*\n` +
-                            `📘 */about* - IFSLS යනු කුමක්ද?\n` +
-                            `✅ */eligibility* - මූලික සුදුසුකම්\n` +
-                            `💰 */loan* - ණය මුදල සහ දීමනාව\n` +
-                            `💰 */maxloan* - උපරිම ණය මුදල් සිමාව\n` +
-                            `⏳ */repayment* - ණය ආපසු ගෙවීම\n` +
-                            `❌ */disqualified* - අයදුම් කළ නොහැක්කේ කාටද?\n` +
-                            `✍️ */guarantors* - ඇපකරුවන්\n` +
-                            `🌉 */bridging* - ඈඳුනු පාඨමාලා කල යුතු අය\n` +
-                            `🌉 */bridginginfo* - ඈඳුනු පාඨමාලා කරන්නේ කොහොමද?\n` +
-                            `👤 */private* - Private අයදුම්කරුවන්\n` +
-                            `📂 */documents* - සම්මුඛ පරීක්ෂණ ලියකියවිලි\n` +
-                            `📌 */stipend* - ශිෂ්‍යාධාර දීමනා පිළිබඳව.\n` +
-                            `📌 */conditions* - Degree හදාරන කාලය තුලදි පිලිපැදිය යුතු නීති.\n` +
-                            `📌 */applycenters* - Apply කීරිමේ මධ්‍යස්ථාන පිළිබඳ විස්තර.\n` +
-                            `📝 */applysteps* - අයදුම් කරන පියවර\n` +
-                            `📝 */afterapplysteps* - අයදුම් කිරීමෙන් පසු \n` +
-                            `📌 */specialnotes* - Interviews වලින් පසු වැදගත් විස්තර\n` +
-                            `⏰ */deadline* - අවසන් දිනය\n` +
-                            `✅ */ministrycontact* - Ministry Department එක contact කරන ආකාරය\n\n` +
-                            `✅ */results* - IFSLS selection results check කරන ආකාරය \n\n` +
-                            `📌 */onlinecertificate* - O/L & A/L Exam Certificates Online ගෙන්න ගන්නා ආකාරය \n` +
-                            `📌 */coursechange* - Course Change Letter Format\n` +
-                            `📌 */affidavit* - දිවුරුම් ප්‍රකාශයක් ලබා ගැනීම සදහා\n` +
-                            `📌 */ugccancel* - UGC Registration Cancel කරන ආකාරය\n` +
-                            `📌 */jobs* - Internships සහ Jobs විස්තර \n` +
-                            `📌 */boarding* - බෝඩිම් සොයාගන්නා ආකාරය / Accommodation Web & Video\n\n` +
-                            `*📄 මාර්ගෝපදේශක PDF (භාෂා 3):*\n` +
-                            `🇱🇰 */guidepdf-si* - සිංහල මාර්ගෝපදේශකය\n` +
-                            `🌍 */guidepdf-ta* - දෙමළ මාර්ගෝපදේශකය\n` +
-                            `🇬🇧 */guidepdf-en* - ඉංග්‍රීසි මාර්ගෝපදේශකය\n\n` +
-                            `*🏫 කැම්පස් අනුව උපාධි සහ අදාළ A/L සුදුසුකම් බැලීමට පහත නම Type කරන්න:*\n` +
-                            `*/sliit* | */nsbm* | */cinec* | */kiu*\n` +
-                            `*/sltc* | */saegis* | */horizon* | */icbt*\n` +
-                            `*/bci* | */icasl* | */esoft* | */siba*\n` +
-                            `*/slita* | */niibs* | */ichem* | */lyc* | */bms*`;
-
-            await message.reply(menuMsg);
-        }
-        else if (ifslsAnswers[msgCommand]) {
-            await message.reply(ifslsAnswers[msgCommand]);
-        }
-        else if (campusAnswers[msgCommand]) {
-            await message.reply(campusAnswers[msgCommand]);
-        }
-        else if (msgCommand === "/guidepdf-si") {
-            await client.sendMessage(groupId, "🇱🇰 *IFSLS 2026/27 සිංහල මාර්ගෝපදේශක PDF එක පහත ලින්ක් එකෙන් ඩවුන්ලෝඩ් කරගන්න:*\n\nhttps://drive.google.com/file/d/122Q6dk3Q8mlM0yWTlzLVDqKyIH4KjSFG/view?usp=sharing");
-        }
-        else if (msgCommand === "/guidepdf-ta") {
-            await client.sendMessage(groupId, "🌍 *IFSLS 2026/27 தமிழ் வழிகாட்டி PDF ஐ கீழே உள்ள இணைப்பில் பதிவிறக்கம் செய்யவும்:*\n\nhttps://drive.google.com/file/d/1-AMByxSgGDfOwKE3mxTZgxvSSpBbtjOz/view?usp=sharing");
-        }
-        else if (msgCommand === "/guidepdf-en") {
-            await client.sendMessage(groupId, "🇬🇧 *Download the IFSLS 2026/27 English Guide PDF from the link below:*\n\nhttps://drive.google.com/file/d/15eUJyKdYOcgeczEtkKXtwDucswSnJAUs/view?usp=sharing");
-        }
-        else if (msgCommand === "/deadline") {
-            const deadlineDate = new Date("2026-09-27T23:59:59").getTime();
-            const now = new Date().getTime();
-            const timeLeft = deadlineDate - now;
-
-            if (timeLeft > 0) {
-                const days = Math.floor(timeLeft / (1000 * 60 * 60 * 24));
-                const hours = Math.floor((timeLeft % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-                const minutes = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
-                const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000);
-
-                const countdownMsg = `⏳ *IFSLS 11th Intake Application Deadline*\n\n` +
-                                     `අයදුම්පත් භාරගන්නා අවසන් දිනයට තව:\n` +
-                                     `*දින ${days}යි, පැය ${hours}යි, විනාඩි ${minutes}යි, තත්පර ${seconds}යි!* 🏃‍♂️💨\n\n` +
-                                     `ඉක්මන් කරන්න! අවසන් මොහොත වෙනකන් ඉන්න එපා. අදම අයදුම් කරන්න. ✅`;
-
-                await message.reply(countdownMsg);
-            } else {
-                await message.reply("🚫 *IFSLS 11th Intake සඳහා අයදුම්පත් භාරගන්නා කාලය දැන් අවසන් වී ඇත!*");
-            }
-        }
-
-        await checkSpam(message, senderId, info.name, groupId);
-
-    } catch (error) {
-        console.error("message_create error:", error);
-    }
-});
-
-async function checkSpam(message, senderId, name, groupId) {
-    const now = Date.now();
-    if (!spamTracker.has(senderId)) spamTracker.set(senderId, []);
-    let timestamps = spamTracker.get(senderId);
-    timestamps = timestamps.filter(timestamp => now - timestamp < SPAM_WINDOW_MS);
-    timestamps.push(now);
-    spamTracker.set(senderId, timestamps);
-
-    if (timestamps.length >= SPAM_LIMIT) {
-        spamTracker.set(senderId, []);
-        const removed = await directRemoveParticipant(groupId, senderId);
-        if (removed) {
-            blacklistedUsers[senderId] = Date.now() + BAN_DURATION_MS;
-            const info = await getContactInfo(senderId);
-            if (info && info.actualId) blacklistedUsers[info.actualId] = Date.now() + BAN_DURATION_MS;
-            saveBlacklist();
-            if (ENABLE_AUTO_REMOVE) {
-                await client.sendMessage(groupId, `🚨 @${senderId.split("@")[0]} (*${name}*) has been temporarily removed for Detected SPAMMING for rejoining please contact group admins after 24hours (24h ban).`, { mentions: [senderId] });
-            }
-        }
+        console.error("Groq Error:", err?.message || err);
+        return "⚠️ සමාවෙන්න මට මේ මොහොතේ උත්තර ලබා දීමට නොහැකි විය.";
     }
 }
 
-loadGuides().then(async () => {
-    await client.initialize();
-    console.log("ℹ️ client.initialize() promise resolved");
-});
+async function startBot() {
+    const path = require("path");
+    loadGuides();
+    const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, "auth_info"));
+
+    const sock = makeWASocket({
+        logger: pino({ level: "silent" }),
+        auth: state
+    });
+
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("connection.update", (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+            console.log("📱 Scan this QR code with WhatsApp:");
+            qrcode.generate(qr, { small: true });
+        }
+
+        
+const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
+const pendingWelcomeByGroup = new Map();
+let welcomeBatchTimerStarted = false;
+
+function getParticipantJid(p) {
+    if (!p) return "";
+    if (typeof p === "string") return p;
+    return p.jid || p.id || p.lid || "";
+}
+
+function getUserDigits(jid) {
+    return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+function isUserBlacklisted(jid) {
+    if (!jid || typeof blacklistedUsers !== "object") return false;
+    const now = Date.now();
+    const digits = getUserDigits(jid);
+    for (const [k, exp] of Object.entries(blacklistedUsers)) {
+        if (!exp || now > exp) continue;
+        if (k === jid || (digits && getUserDigits(k) === digits)) return true;
+    }
+    return false;
+}
+
+async function flushWelcomeBatches(sock) {
+    for (const [, usersMap] of pendingWelcomeByGroup.entries()) {
+        const users = Array.from(usersMap.values());
+        usersMap.clear();
+        if (users.length === 0) continue;
+        const blFn = typeof __isUserBlacklisted === "function"
+            ? __isUserBlacklisted
+            : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
+        await sendWelcomeInboxToUsers(sock, users, blFn);
+    }
+}
+
+function startWelcomeBatchScheduler(sock) {
+    if (welcomeBatchTimerStarted) return;
+    welcomeBatchTimerStarted = true;
+    setInterval(() => {
+        flushWelcomeBatches(sock).catch((e) => console.error("[welcome-timer]", e.message));
+    }, WELCOME_BATCH_INTERVAL_MS);
+}
+
+                if (connection === "open") {
+            console.log("✅ Connected to WhatsApp via Baileys! Guides loaded:", {
+                en: englishGuide.length > 0,
+                si: sinhalaGuide.length > 0
+            });
+        }
+
+        if (connection === "close") {
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+            console.log("❌ Connection closed. Status:", statusCode, "Reconnect:", shouldReconnect);
+            if (shouldReconnect) {
+                startBot();
+            }
+        }
+    });
+
+    sock.ev.on("group-participants.update", async (event) => {
+        try {
+            const groupId = event?.id;
+            if (!groupId || !TARGET_GROUP_IDS.includes(groupId)) return;
+            if (event.action !== "add") return;
+                const kickedNon94 = await handleNonSriLankanOnGroupAdd(sock, groupId, event.participants || []);
+                if (Array.isArray(event.participants)) {
+                    event.participants = event.participants.filter((pt) => {
+                        const id = typeof pt === "string" ? pt : (pt?.id || pt?.jid);
+                        return !kickedNon94.has(id);
+                    });
+                }
+
+            const extraAdminDigitsSet = new Set(
+                (Array.isArray(EXTRA_ADMINS) ? EXTRA_ADMINS : []).map((x) => String(x || "").replace(/\D/g, ""))
+            );
+            const botRawId = sock?.user?.id || "";
+            const botRawLid = sock?.user?.lid || "";
+            const botDigits = String(botRawId).split("@")[0].split(":")[0].replace(/\D/g, "");
+            const botLidDigits = String(botRawLid).split("@")[0].split(":")[0].replace(/\D/g, "");
+
+            const otherGroupMembers = { jids: new Set(), digits: new Set(), lids: new Set() };
+            for (const otherGid of TARGET_GROUP_IDS) {
+                if (otherGid === groupId) continue;
+                try {
+                    const meta = await sock.groupMetadata(otherGid);
+                    for (const p of meta?.participants || []) {
+                        const candidates = [p?.id, p?.jid, p?.lid].filter(Boolean);
+                        for (const c of candidates) {
+                            const s = String(c);
+                            otherGroupMembers.jids.add(s);
+                            const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) {
+                                if (s.endsWith("@lid")) otherGroupMembers.lids.add(d);
+                                else otherGroupMembers.digits.add(d);
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            let currentGroupAdmins = { jids: new Set(), digits: new Set(), lids: new Set() };
+            try {
+                const curMeta = await sock.groupMetadata(groupId);
+                for (const p of curMeta?.participants || []) {
+                    if (p?.admin === "admin" || p?.admin === "superadmin") {
+                        const candidates = [p?.id, p?.jid, p?.lid].filter(Boolean);
+                        for (const c of candidates) {
+                            const s = String(c);
+                            currentGroupAdmins.jids.add(s);
+                            const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) {
+                                if (s.endsWith("@lid")) currentGroupAdmins.lids.add(d);
+                                else currentGroupAdmins.digits.add(d);
+                            }
+                        }
+                    }
+                }
+            } catch (_) {}
+
+            const kickedDuplicate = new Set();
+            for (const pt of event.participants || []) {
+                const rawJid = typeof pt === "string" ? pt : (pt?.jid || pt?.id || pt?.lid || "");
+                const rawLid = typeof pt === "object" && pt?.lid ? String(pt.lid) : "";
+                if (!rawJid && !rawLid) continue;
+
+                const primaryJid = rawJid || rawLid;
+                const d1 = String(rawJid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                const d2 = String(rawLid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                const isLidPrimary = String(primaryJid).endsWith("@lid");
+
+                const isBot =
+                    (botDigits && (d1 === botDigits || d2 === botDigits)) ||
+                    (botLidDigits && (d1 === botLidDigits || d2 === botLidDigits));
+                if (isBot) continue;
+
+                const isAdminUser =
+                    (d1 && extraAdminDigitsSet.has(d1)) ||
+                    (d2 && extraAdminDigitsSet.has(d2)) ||
+                    currentGroupAdmins.jids.has(rawJid) ||
+                    (rawLid && currentGroupAdmins.jids.has(rawLid)) ||
+                    (d1 && (currentGroupAdmins.digits.has(d1) || currentGroupAdmins.lids.has(d1))) ||
+                    (d2 && (currentGroupAdmins.digits.has(d2) || currentGroupAdmins.lids.has(d2)));
+                if (isAdminUser) continue;
+
+                const alreadyInOtherGroup =
+                    (rawJid && otherGroupMembers.jids.has(rawJid)) ||
+                    (rawLid && otherGroupMembers.jids.has(rawLid)) ||
+                    (d1 && (otherGroupMembers.digits.has(d1) || otherGroupMembers.lids.has(d1))) ||
+                    (d2 && (otherGroupMembers.digits.has(d2) || otherGroupMembers.lids.has(d2)));
+
+                if (alreadyInOtherGroup) {
+                    const mentionTarget = rawJid || rawLid;
+                    const mentionNum = d1 || d2 || String(mentionTarget).split("@")[0];
+                    try {
+                        await sock.sendMessage(groupId, {
+                            text: `@${mentionNum}\nඔයා දැනටමත් එක group එකක ඉන්නවා, ඒ හින්දා තව group එකකට join වෙන්න අවසර නැහැ.`,
+                            mentions: mentionTarget ? [mentionTarget] : []
+                        });
+                    } catch (_) {}
+                    try {
+                        await sock.groupParticipantsUpdate(groupId, [mentionTarget], "remove");
+                    } catch (_) {}
+                    kickedDuplicate.add(primaryJid);
+                    if (rawJid) kickedDuplicate.add(rawJid);
+                    if (rawLid) kickedDuplicate.add(rawLid);
+                }
+            }
+
+            if (Array.isArray(event.participants) && kickedDuplicate.size > 0) {
+                event.participants = event.participants.filter((pt) => {
+                    const id = typeof pt === "string" ? pt : (pt?.jid || pt?.id || pt?.lid || "");
+                    const lid = typeof pt === "object" && pt?.lid ? String(pt.lid) : "";
+                    return !kickedDuplicate.has(id) && (!lid || !kickedDuplicate.has(lid));
+                });
+            }
+
+            const WELCOME_MS = 30 * 60 * 1000;
+            global.__ifslsWelcomeQueue = global.__ifslsWelcomeQueue || new Map();
+            const qMap = global.__ifslsWelcomeQueue;
+
+            const extractJid = (part) => {
+                if (!part) return "";
+                if (typeof part === "string") return part;
+                return part.jid || part.id || part.lid || "";
+            };
+
+            const extractDigits = (jid) =>
+                String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+
+            const checkBlacklisted = (jid) => {
+                try {
+                    if (!jid || typeof blacklistedUsers !== "object" || !blacklistedUsers) return false;
+                    const now = Date.now();
+                    const d = extractDigits(jid);
+                    for (const [k, exp] of Object.entries(blacklistedUsers)) {
+                        if (!exp || now > exp) continue;
+                        if (k === jid || (d && extractDigits(k) === d)) return true;
+                    }
+                } catch (_) {}
+                return false;
+            };
+
+            if (!global.__ifslsWelcomeTimer) {
+                global.__ifslsWelcomeTimer = setInterval(async () => {
+                    const THIRTY_MIN_MS = 30 * 60 * 1000;
+                    const now = Date.now();
+                    for (const [, usersMap] of qMap.entries()) {
+                        const readyList = [];
+                        for (const [key, u] of usersMap.entries()) {
+                            const queuedAt = typeof u.queuedAt === "number" ? u.queuedAt : (now - THIRTY_MIN_MS);
+                            if (now - queuedAt >= THIRTY_MIN_MS) {
+                                readyList.push(u);
+                                usersMap.delete(key);
+                            }
+                        }
+                        if (readyList.length === 0) continue;
+                        await sendWelcomeInboxToUsers(sock, readyList, checkBlacklisted);
+                    }
+                }, 60 * 1000);
+            }
+
+            if (!qMap.has(groupId)) {
+                qMap.set(groupId, new Map());
+            }
+            const groupQueue = qMap.get(groupId);
+
+            const participants = Array.isArray(event.participants) ? event.participants : [];
+
+            const isValidPhoneDigits = (d) => {
+                const s = String(d || "").replace(/\D/g, "");
+                return s.length >= 9 && s.length <= 15 && !s.startsWith("1474333");
+            };
+            const normalizePhoneDigits = (raw) => {
+                let d = String(raw || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+                if (d.startsWith("0") && d.length === 10) d = "94" + d.slice(1);
+                return d;
+            };
+            let metaParticipants = [];
+            try {
+                const gMeta = await sock.groupMetadata(groupId);
+                if (gMeta && Array.isArray(gMeta.participants)) {
+                    metaParticipants = gMeta.participants;
+                }
+            } catch (_) {}
+            const resolveRealPhoneDigits = async (part) => {
+                if (part && typeof part === "object") {
+                    if (part.phoneNumber) {
+                        const pd = normalizePhoneDigits(part.phoneNumber);
+                        if (isValidPhoneDigits(pd)) return pd;
+                    }
+                    if (part.jid && String(part.jid).endsWith("@lid")) {
+                        const pd = normalizePhoneDigits(part.jid);
+                        if (isValidPhoneDigits(pd)) return pd;
+                    }
+                }
+                const rawId = extractJid(part);
+                if (rawId && String(rawId).endsWith("@lid")) {
+                    const pd = normalizePhoneDigits(rawId);
+                    if (isValidPhoneDigits(pd)) return pd;
+                }
+                const lidCandidate = (part && typeof part === "object" && (part.lid || part.id)) || rawId;
+                if (lidCandidate) {
+                    try {
+                        if (sock.signalRepository && sock.signalRepository.lidMapping && typeof sock.signalRepository.lidMapping.getPNForLID === "function") {
+                            const pn = await sock.signalRepository.lidMapping.getPNForLID(lidCandidate);
+                            const pd = normalizePhoneDigits(pn);
+                            if (isValidPhoneDigits(pd)) return pd;
+                        }
+                    } catch (_) {}
+                    const lidStr = String(lidCandidate);
+                    const lidNum = extractDigits(lidStr);
+                    const match = metaParticipants.find((mp) => {
+                        if (!mp || typeof mp !== "object") return false;
+                        return (
+                            mp.id === lidStr ||
+                            mp.lid === lidStr ||
+                            (lidNum && (extractDigits(mp.id) === lidNum || extractDigits(mp.lid) === lidNum))
+                        );
+                    });
+                    if (match) {
+                        const cand = match.phoneNumber || match.jid || match.id;
+                        if (cand && !String(cand).endsWith("@lid")) {
+                            const pd = normalizePhoneDigits(cand);
+                            if (isValidPhoneDigits(pd)) return pd;
+                        }
+                    }
+                }
+                return "";
+            };
+
+            let queuedCount = 0;
+
+            for (const p of participants) {
+                const jid = extractJid(p);
+                if (!jid) continue;
+                if (checkBlacklisted(jid)) continue;
+                const digits = extractDigits(jid);
+                const key = digits || jid;
+                if (!groupQueue.has(key)) {
+                    groupQueue.set(key, { jid, digits, addedAt: Date.now() , queuedAt: Date.now() });
+                    queuedCount++;
+                }
+            }
+
+            if (queuedCount > 0) {
+                console.log("🕒 [WELCOME QUEUED] Group:", groupId, "| Added:", queuedCount, "| Pending:", groupQueue.size, "| Wait: 30m");
+                console.log("🕒 [WELCOME QUEUED] Group:", groupId, "| Added:", queuedCount, "| Pending:", groupQueue.size);
+            }
+        } catch (err) {
+            console.error("❌ [GROUP JOIN ERROR]:", err && err.message ? err.message : err);
+        }
+    });
+
+    sock.ev.on("contacts.upsert", (contacts) => {
+        try {
+            for (const c of Array.isArray(contacts) ? contacts : []) {
+                const n = c?.notify || c?.name || c?.verifiedName;
+                if (n) __recordKnownName([c?.id, c?.jid, c?.lid], n);
+            }
+        } catch (_) {}
+    });
+    sock.ev.on("contacts.update", (updates) => {
+        try {
+            for (const c of Array.isArray(updates) ? updates : []) {
+                const n = c?.notify || c?.name || c?.verifiedName;
+                if (n) __recordKnownName([c?.id, c?.jid, c?.lid], n);
+            }
+        } catch (_) {}
+    });
+    sock.ev.on("chats.upsert", (chats) => {
+        try {
+            for (const ch of Array.isArray(chats) ? chats : []) {
+                const n = ch?.name || ch?.subject;
+                if (n && !String(ch?.id || "").endsWith("@g.us")) __recordKnownName([ch?.id, ch?.lid], n);
+            }
+        } catch (_) {}
+    });
+    sock.ev.on("messaging-history.set", ({ contacts, messages }) => {
+        try {
+            for (const c of Array.isArray(contacts) ? contacts : []) {
+                const n = c?.notify || c?.name || c?.verifiedName;
+                if (n) __recordKnownName([c?.id, c?.jid, c?.lid], n);
+            }
+            for (const m of Array.isArray(messages) ? messages : []) {
+                if (m?.pushName) {
+                    __recordKnownName([m?.key?.participant, m?.key?.participantPn, m?.participant, m?.key?.remoteJid], m.pushName);
+                }
+            }
+        } catch (_) {}
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+        if (type !== "notify") return;
+
+        for (const msg of messages) {
+                const __m = msg;
+                const chatId = __m?.key?.remoteJid;
+                if (!chatId || chatId === "status@broadcast" || __m?.key?.fromMe) continue;
+                if (!chatId.endsWith("@g.us")) {
+                    const __now = Date.now();
+                    if (pmRepliedUsers.has(chatId) && (__now - pmRepliedUsers.get(chatId) < PM_COOLDOWN_MS)) continue;
+                    const __recent = (pmCooldownTimestamps.get(chatId) || []).filter((ts) => __now - ts < 60 * 1000);
+                    __recent.push(__now);
+                    pmCooldownTimestamps.set(chatId, __recent);
+                    if (__recent.length > 5) continue;
+                    const __delay = Math.floor(Math.random() * (6000 - 3000 + 1)) + 3000;
+                    try { await sock.sendPresenceUpdate("composing", chatId); } catch (_) {}
+                    await new Promise((r) => setTimeout(r, __delay));
+                    try { await sock.sendPresenceUpdate("paused", chatId); } catch (_) {}
+                    await sock.sendMessage(chatId, { text: "ආයුබෝවන්! IFSLS Group BOT සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\nශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394" }, { quoted: __m });
+                    pmRepliedUsers.set(chatId, __now);
+                    console.log("📩 [PM AUTO-REPLY SENT] To:", chatId);
+                    continue;
+                }
+            try {
+                if (!msg.message || msg.key.fromMe) continue;
+
+                const chatId = msg.key.remoteJid;
+                if (!chatId) continue;
+                if (!chatId.endsWith("@g.us")) {
+                    const now = Date.now();
+                    if (pmRepliedUsers.has(chatId) && (now - pmRepliedUsers.get(chatId) < PM_COOLDOWN_MS)) {
+                        continue;
+                    }
+                    const recentPms = (pmCooldownTimestamps.get(chatId) || []).filter((ts) => now - ts < 60 * 1000);
+                    recentPms.push(now);
+                    pmCooldownTimestamps.set(chatId, recentPms);
+                    if (recentPms.length > 3) {
+                        console.log(`⚠️ [PM RATE LIMIT] Throttling rapid PMs from ${chatId}`);
+                        continue;
+                    }
+                    const typingDelay = Math.floor(Math.random() * (8000 - 4000 + 1)) + 4000;
+                    try { await sock.sendPresenceUpdate("composing", chatId); } catch (_) {}
+                    await new Promise((resolve) => setTimeout(resolve, typingDelay));
+                    try { await sock.sendPresenceUpdate("paused", chatId); } catch (_) {}
+                    await sock.sendMessage(chatId, { text: "ආයුබෝවන්! IFSLS Group BOT සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\nශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394" }, { quoted: msg });
+                    pmRepliedUsers.set(chatId, now);
+                    console.log(`📩 [SAFE PM AUTO-REPLY] Sent once (24h cooldown) to ${chatId}`);
+                    continue;
+                }
+                                const __rawTextEarly = String(extractMessageText(msg) || "").trim();
+
+async function __handleListGroupsCommand(sock, chatId) {
+    try {
+        const allGroups = await sock.groupFetchAllParticipating();
+        const entries = Object.values(allGroups || {}).filter((g) => g && String(g.id || "").endsWith("@g.us"));
+        entries.sort((a, b) => String(a.subject || "").localeCompare(String(b.subject || "")));
+
+        if (entries.length === 0) {
+            await sock.sendMessage(chatId, { text: "ℹ️ Bot දැනට කිසිම group එකකට join වී නැත." });
+            return;
+        }
+
+        const chunkSize = 20;
+        for (let i = 0; i < entries.length; i += chunkSize) {
+            const slice = entries.slice(i, i + chunkSize);
+            let msg = i === 0
+                ? `📋 *GROUPS & LIST IDs (${entries.length})*\n\n`
+                : `📋 *GROUPS & LIST IDs (Cont. ${i + 1}-${i + slice.length})*\n\n`;
+
+            slice.forEach((g, idx) => {
+                const num = i + idx + 1;
+                const subj = g.subject || "Unnamed Group";
+                msg += `${num}. *${subj}*\nList ID: \`${g.id}\`\n\n`;
+            });
+
+            await sock.sendMessage(chatId, { text: msg.trim() });
+            if (i + chunkSize < entries.length) {
+                await new Promise((r) => setTimeout(r, 700));
+            }
+        }
+    } catch (err) {
+        await sock.sendMessage(chatId, { text: `❌ Groups list ගැනීමට නොහැකි විය: ${err?.message || err}` });
+    }
+}
+
+if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/listgroups") {
+                const __lgCands = [
+                    msg?.key?.participant,
+                    msg?.key?.participantPn,
+                    msg?.key?.senderPn,
+                    msg?.participant,
+                    msg?.key?.remoteJid
+                ].filter(Boolean).map(String);
+                const __lgDigits = new Set(
+                    __lgCands.map((v) => v.split("@")[0].split(":")[0].replace(/\D/g, "")).filter(Boolean)
+                );
+                if (!__lgDigits.has("94762068122") && String(chatId || "").endsWith("@g.us")) {
+                    try {
+                        const __gMeta = await sock.groupMetadata(chatId);
+                        for (const __p of (__gMeta?.participants || [])) {
+                            const __pTokens = [__p?.id, __p?.jid, __p?.phoneNumber, __p?.lid].filter(Boolean).map(String);
+                            const __pDigs = __pTokens.map((x) => x.split("@")[0].split(":")[0].replace(/\D/g, ""));
+                            if (__lgCands.some((c) => __pTokens.includes(c) || __pDigs.includes(c.split("@")[0].split(":")[0].replace(/\D/g, "")))) {
+                                __pDigs.forEach((d) => { if (d) __lgDigits.add(d); });
+                            }
+                        }
+                    } catch (_) {}
+                }
+                const __lgAllowed = Boolean(msg?.key?.fromMe) || __lgDigits.has("94762068122");
+                console.log("[LISTGROUPS_HIT]", { chatId, fromMe: Boolean(msg?.key?.fromMe), key: msg?.key, digits: [...__lgDigits], allowed: __lgAllowed });
+                if (__lgAllowed) {
+                    await __handleListGroupsCommand(sock, chatId);
+                }
+                continue;
+            }
+            if (__rawTextEarly.toLowerCase().split(/\s+/)[0] === "/dupcheck" && String(chatId || "").endsWith("@g.us")) {
+                    const replyText = async (body) => {
+                        await sock.sendMessage(chatId, { text: body }, { quoted: msg });
+                    };
+                    const candidates = [
+                        msg.key?.participant,
+                        msg.key?.participantPn,
+                        msg?.participant,
+                        msg.key?.remoteJid
+                    ].filter(Boolean);
+                    const candidateDigits = new Set(
+                        candidates.map((j) => String(j).split("@")[0].split(":")[0].replace(/\D/g, "")).filter(Boolean)
+                    );
+                    let isAllowedAdmin = Boolean(msg.key?.fromMe);
+                    if (!isAllowedAdmin && Array.isArray(EXTRA_ADMINS)) {
+                        for (const d of candidateDigits) {
+                            if (EXTRA_ADMINS.includes(d)) {
+                                isAllowedAdmin = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!isAllowedAdmin) {
+                        try {
+                            const gMeta = await sock.groupMetadata(chatId);
+                            for (const p of gMeta?.participants || []) {
+                                if (p?.admin === "admin" || p?.admin === "superadmin") {
+                                    for (const pid of [p?.jid, p?.id, p?.lid].filter(Boolean)) {
+                                        const pd = String(pid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                                        if (candidates.includes(pid) || (pd && candidateDigits.has(pd))) {
+                                            isAllowedAdmin = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (isAllowedAdmin) break;
+                            }
+                        } catch (_) {}
+                    }
+                    if (!isAllowedAdmin) {
+                        await replyText("⚠️ *Admin Only Command* — `/dupcheck` can only be used by group admins.");
+                        continue;
+                    }
+
+                    const mainGroupIds = TARGET_GROUP_IDS.filter((id) => id !== chatId);
+                    const scanGroupIds = mainGroupIds.length >= 2 ? mainGroupIds.slice(0, 2) : TARGET_GROUP_IDS.slice(0, 2);
+
+                    const fetchGroupSnapshot = async (gid) => {
+                        const meta = await sock.groupMetadata(gid);
+                        const subject = meta?.subject || gid;
+                        const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+
+                        const uniquePeople = new Map();
+                        const adminKeys = new Set();
+
+                        for (const p of participants) {
+                            const rawIds = [p?.jid, p?.phoneNumber, p?.id, p?.lid].filter(Boolean).map(String);
+                            let phoneDigits = "";
+                            let lidDigits = "";
+                            for (const r of rawIds) {
+                                const d = r.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                if (!d) continue;
+                                if (r.endsWith("@lid")) {
+                                    if (!lidDigits) lidDigits = d;
+                                } else {
+                                    if (!phoneDigits) phoneDigits = d;
+                                }
+                            }
+
+                            const personKey = phoneDigits
+                                ? `num:${phoneDigits}`
+                                : (lidDigits ? `lid:${lidDigits}` : rawIds[0]);
+                            if (!personKey) continue;
+
+                            const isAdm =
+                                p?.admin === "admin" ||
+                                p?.admin === "superadmin" ||
+                                (phoneDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(phoneDigits)) ||
+                                (lidDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(lidDigits));
+
+                            if (isAdm) {
+                                adminKeys.add(personKey);
+                            }
+
+                            const metaName =
+                                (p?.notify && String(p.notify).trim()) ||
+                                (p?.name && String(p.name).trim()) ||
+                                (p?.verifiedName && String(p.verifiedName).trim()) ||
+                                "";
+                            if (metaName) __recordKnownName(rawIds, metaName);
+                            const waUsername = __lookupKnownName(phoneDigits, lidDigits, metaName);
+
+                            if (!uniquePeople.has(personKey)) {
+                                uniquePeople.set(personKey, {
+                                    personKey,
+                                    phoneDigits,
+                                    lidDigits,
+                                    waUsername,
+                                    isAdm
+                                });
+                            } else {
+                                const existing = uniquePeople.get(personKey);
+                                if (!existing.phoneDigits && phoneDigits) existing.phoneDigits = phoneDigits;
+                                if (!existing.lidDigits && lidDigits) existing.lidDigits = lidDigits;
+                                if (
+                                    (existing.waUsername === "Unknown User" || !existing.waUsername) &&
+                                    waUsername &&
+                                    waUsername !== "Unknown User"
+                                ) {
+                                    existing.waUsername = waUsername;
+                                }
+                                if (isAdm) existing.isAdm = true;
+                            }
+                        }
+
+                        const totalMembers = uniquePeople.size;
+                        const adminMembers = [...uniquePeople.values()].filter((x) => x.isAdm || adminKeys.has(x.personKey)).length;
+                        const nonAdminMap = new Map();
+                        for (const [k, v] of uniquePeople.entries()) {
+                            if (!v.isAdm && !adminKeys.has(k)) {
+                                nonAdminMap.set(k, v);
+                            }
+                        }
+
+                        return {
+                            gid,
+                            subject,
+                            totalMembers,
+                            adminMembers,
+                            nonAdminMap
+                        };
+                    };
+
+                    const snapshots = [];
+                    for (const gid of TARGET_GROUP_IDS) {
+                        if (snapshots.length >= 2) break;
+                        try {
+                            const snap = await fetchGroupSnapshot(gid, true);
+                            if (snap) snapshots.push(snap);
+                        } catch (e) {
+                            snapshots.push({
+                                gid,
+                                subject: gid,
+                                totalMembers: 0,
+                                adminMembers: 0,
+                                nonAdminMap: new Map(),
+                                error: e?.message || String(e)
+                            });
+                        }
+                    }
+
+                    const g1 = snapshots[0] || { subject: "Group 01", totalMembers: 0, adminMembers: 0, nonAdminMap: new Map() };
+                    const g2 = snapshots[1] || { subject: "Group 02", totalMembers: 0, adminMembers: 0, nonAdminMap: new Map() };
+
+                    const duplicateList = [];
+                    for (const [pkey, p1] of g1.nonAdminMap.entries()) {
+                        if (g2.nonAdminMap.has(pkey)) {
+                            const p2 = g2.nonAdminMap.get(pkey);
+                            const rawPhone = p1.phoneDigits || p2.phoneDigits || "";
+                            const phoneDisplay = rawPhone ? `+${rawPhone}` : "Unknown Number";
+                            const nameDisplay =
+                                (p1.waUsername && p1.waUsername.trim()) ||
+                                (p2.waUsername && p2.waUsername.trim()) ||
+                                "";
+
+                            const mentionJid =
+                                (p1.phoneDigits ? `${p1.phoneDigits}@s.whatsapp.net` : null) ||
+                                (p2.phoneDigits ? `${p2.phoneDigits}@s.whatsapp.net` : null) ||
+                                (p1.lidDigits ? `${p1.lidDigits}@lid` : null) ||
+                                (p2.lidDigits ? `${p2.lidDigits}@lid` : null);
+                            const mentionTag =
+                                (p1.phoneDigits ? `@${p1.phoneDigits}` : null) ||
+                                (p2.phoneDigits ? `@${p2.phoneDigits}` : null) ||
+                                (p1.lidDigits ? `@${p1.lidDigits}` : null) ||
+                                (p2.lidDigits ? `@${p2.lidDigits}` : null);
+
+                            duplicateList.push({
+                                phoneDisplay,
+                                nameDisplay,
+                                mentionJid,
+                                mentionTag
+                            });
+                        }
+                    }
+
+                    const summaryMsg =
+                        `📊 *IFSLS GROUPS REAL-TIME SUMMARY*\n\n` +
+                        `📌 *${g1.subject}*\n` +
+                        `Total members :- *${g1.totalMembers}*${g1.error ? ` ⚠️ (${g1.error})` : ""}\n` +
+                        `admin members :- *${g1.adminMembers}*\n\n` +
+                        `📌 *${g2.subject}*\n` +
+                        `Total members :- *${g2.totalMembers}*${g2.error ? ` ⚠️ (${g2.error})` : ""}\n` +
+                        `admin members :- *${g2.adminMembers}*\n\n` +
+                        `🔁 *Duplicate Members (In Both Groups):* *${duplicateList.length}*`;
+
+                    await replyText(summaryMsg);
+
+                    if (duplicateList.length === 0) {
+                        await sock.sendMessage(chatId, {
+                            text: `✅ No duplicate non-admin members found between *${g1.subject}* and *${g2.subject}*.`
+                        });
+                    } else {
+                        let currentChatParticipantSet = new Set();
+                        let currentChatParticipantList = [];
+                        try {
+                            const curMeta = await sock.groupMetadata(chatId);
+                            for (const cp of curMeta?.participants || []) {
+                                for (const cid of [cp?.jid, cp?.phoneNumber, cp?.id, cp?.lid].filter(Boolean)) {
+                                    const s = String(cid);
+                                    currentChatParticipantSet.add(s);
+                                    currentChatParticipantList.push(s);
+                                    const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                    if (d) currentChatParticipantSet.add(d);
+                                }
+                            }
+                        } catch (_) {}
+
+                        const resolveMentionTarget = (m) => {
+                            if (!m?.mentionJid) return null;
+                            if (currentChatParticipantSet.has(m.mentionJid)) return m.mentionJid;
+                            const d = String(m.mentionJid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d && currentChatParticipantSet.has(d)) {
+                                const found = currentChatParticipantList.find((x) => x.startsWith(d + "@"));
+                                if (found) return found;
+                            }
+                            return m.mentionJid;
+                        };
+
+                        const chunkSize = 25;
+                        for (let i = 0; i < duplicateList.length; i += chunkSize) {
+                            const slice = duplicateList.slice(i, i + chunkSize);
+                            const mentionsInChunk = [];
+                            let partText = i === 0
+                                ? `📋 *DUPLICATE MEMBERS LIST (${duplicateList.length})*\n_Note: You have in all IFSLS group you are duplicate member._\n\n`
+                                : `📋 *DUPLICATE MEMBERS LIST (Cont. ${i + 1}-${i + slice.length})*\n_Note: You have in all IFSLS group you are duplicate member._\n\n`;
+
+                            slice.forEach((m, idx) => {
+                                const num = i + idx + 1;
+                                const namePart = m.nameDisplay ? ` | *${m.nameDisplay}*` : "";
+                                const targetJid = resolveMentionTarget(m);
+                                const tagText = m.mentionTag || m.phoneDisplay;
+                                if (targetJid && !mentionsInChunk.includes(targetJid)) {
+                                    mentionsInChunk.push(targetJid);
+                                }
+                                partText += `${num}. ${tagText} (*${m.phoneDisplay}*)${namePart}\n`;
+                            });
+
+                            await sock.sendMessage(chatId, {
+                                text: partText.trim(),
+                                mentions: mentionsInChunk
+                            });
+                            if (i + chunkSize < duplicateList.length) {
+                                await new Promise((r) => setTimeout(r, 900));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (!TARGET_GROUP_IDS.includes(chatId)) continue;
+
+                const text = extractMessageText(msg).trim();
+                const replyText = async (body) => {
+                    await sock.sendMessage(chatId, { text: body }, { quoted: msg });
+                };
+
+                const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText);
+                if (moderated) continue;
+                if (!text) continue;
+
+                const textLower = text.toLowerCase();
+                const firstWord = textLower.split(/\s+/)[0];
+
+                if (firstWord === "/menu" || firstWord === "/help") {
+                    await replyText(MENU_MESSAGE);
+                    continue;
+                }
+
+                if (ifslsAnswers[firstWord]) {
+                    await replyText(ifslsAnswers[firstWord]);
+                    continue;
+                }
+
+                if (campusAnswers[firstWord]) {
+                    await replyText(campusAnswers[firstWord]);
+                    continue;
+                }
+
+                if (firstWord === "/guidepdf-si") {
+                    await replyText("🇱🇰 *IFSLS 2026/27 සිංහල මාර්ගෝපදේශක PDF එක පහත ලින්ක් එකෙන් ඩවුන්ලෝඩ් කරගන්න:*\n\nhttps://drive.google.com/file/d/122Q6dk3Q8mlM0yWTlzLVDqKyIH4KjSFG/view?usp=sharing");
+                    continue;
+                }
+
+                if (firstWord === "/guidepdf-ta") {
+                    await replyText("🌍 *IFSLS 2026/27 தமிழ் வழிகாட்டி PDF ஐ கீழே உள்ள இணைப்பில் பதிவிறக்கம் செய்யவும்:*\n\nhttps://drive.google.com/file/d/1-AMByxSgGDfOwKE3mxTZgxvSSpBbtjOz/view?usp=sharing");
+                    continue;
+                }
+
+                if (firstWord === "/guidepdf-en") {
+                    await replyText("🇬🇧 *Download the IFSLS 2026/27 English Guide PDF from the link below:*\n\nhttps://drive.google.com/file/d/15eUJyKdYOcgeczEtkKXtwDucswSnJAUs/view?usp=sharing");
+                    continue;
+                }
+
+                if (firstWord === "/deadline") {
+                    const deadlineDate = new Date("2026-09-27T23:59:59").getTime();
+                    const now = Date.now();
+                    const timeLeft = deadlineDate - now;
+
+                    if (timeLeft > 0) {
+                        const days = Math.floor(timeLeft / (1000 * 60 * 60 * 24));
+                        const hours = Math.floor((timeLeft % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                        const minutes = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
+                        const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000);
+
+                        await replyText(
+                            `⏳ *IFSLS 11th Intake Application Deadline*\n\n` +
+                            `අයදුම්පත් භාරගන්නා අවසන් දිනයට තව:\n` +
+                            `*දින ${days}යි, පැය ${hours}යි, විනාඩි ${minutes}යි, තත්පර ${seconds}යි!* 🏃‍♂️💨\n\n` +
+                            `ඉක්මන් කරන්න! අවසන් මොහොත වෙනකන් ඉන්න එපා. අදම අයදුම් කරන්න. ✅`
+                        );
+                    } else {
+                        await replyText("🚫 *IFSLS 11th Intake සඳහා අයදුම්පත් භාරගන්නා කාලය දැන් අවසන් වී ඇත!*");
+                    }
+                    continue;
+                }
+
+                if (await handleCutoffFeature({ body: text, reply: replyText })) {
+                    continue;
+                }
+
+                if (firstWord === "/status") {
+                    if (typeof buildBotStatusReport === "function") {
+                        const report = buildBotStatusReport({
+                            targetGroupsCount: TARGET_GROUP_IDS.length,
+                            welcomeQueueLength: Array.from(pendingWelcomeByGroup.values()).reduce((acc, m) => acc + m.size, 0),
+                            blacklistedUsers
+                        });
+                        await replyText(report);
+                    } else {
+                        await replyText("⚠️ Status report function not found.");
+                    }
+                    continue;
+                }
+
+                if (firstWord === "/ai") {
+                    const query = text.replace(/^\/ai\s*/i, "").trim();
+                    const aiReply = await askGroqAssistant(query);
+                    await replyText(aiReply);
+                    continue;
+                }
+
+                if (typeof handleCalculatorCommand === "function") {
+                    const calcResult = handleCalculatorCommand(text);
+                    if (calcResult) {
+                        await replyText(calcResult);
+                        continue;
+                    }
+                }
+
+                if (typeof handleCommonQuestionAutoReply === "function") {
+                    const fakeMsg = {
+                        reply: async (body) => {
+                            await replyText(body);
+                        }
+                    };
+                    await handleCommonQuestionAutoReply(fakeMsg, chatId, textLower);
+                }
+                const trimmedForCmd = text.replace(/^\s+/, "");
+                if (trimmedForCmd.startsWith("/")) {
+                    const senderJid = msg.key?.participant || msg.key?.remoteJid || "";
+                    const senderNum = String(senderJid).split("@")[0].replace(/\D/g, "") || "user";
+                    await sock.sendMessage(
+                        chatId,
+                        {
+                            text: `@${senderNum}\nඔයා type කරපු command එකනම් වැරදියි බලන්න මේ menu එකෙ ඔයා හොයන command එක තියද කියල☺️❤️`,
+                            mentions: senderJid ? [senderJid] : []
+                        },
+                        { quoted: msg }
+                    );
+                    await sock.sendMessage(chatId, { text: MENU_MESSAGE });
+                    continue;
+                }
+            } catch (err) {
+                console.error("❌ Error handling Baileys message:", err);
+            }
+        }
+    });
+}
+
+startBot();
