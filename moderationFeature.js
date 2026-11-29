@@ -439,5 +439,6 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
 }
 module.exports = {
     moderateGroupMessage,
-    blacklistedUsers
+    blacklistedUsers,
+    EXTRA_ADMINS
 };

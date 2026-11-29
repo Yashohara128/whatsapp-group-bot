@@ -255,7 +255,7 @@ const {
     buildBotStatusReport
 } = require("./features");
 const { handleCutoffFeature } = require("./cutoffFeature");
-const { moderateGroupMessage, blacklistedUsers } = require("./moderationFeature");
+const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
 
 const groqApiKey = process.env.GROQ_API_KEY;
 if (!groqApiKey) {
@@ -937,6 +937,110 @@ function startWelcomeBatchScheduler(sock) {
                         return !kickedNon94.has(id);
                     });
                 }
+
+            const extraAdminDigitsSet = new Set(
+                (Array.isArray(EXTRA_ADMINS) ? EXTRA_ADMINS : []).map((x) => String(x || "").replace(/\D/g, ""))
+            );
+            const botRawId = sock?.user?.id || "";
+            const botRawLid = sock?.user?.lid || "";
+            const botDigits = String(botRawId).split("@")[0].split(":")[0].replace(/\D/g, "");
+            const botLidDigits = String(botRawLid).split("@")[0].split(":")[0].replace(/\D/g, "");
+
+            const otherGroupMembers = { jids: new Set(), digits: new Set(), lids: new Set() };
+            for (const otherGid of TARGET_GROUP_IDS) {
+                if (otherGid === groupId) continue;
+                try {
+                    const meta = await sock.groupMetadata(otherGid);
+                    for (const p of meta?.participants || []) {
+                        const candidates = [p?.id, p?.jid, p?.lid].filter(Boolean);
+                        for (const c of candidates) {
+                            const s = String(c);
+                            otherGroupMembers.jids.add(s);
+                            const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) {
+                                if (s.endsWith("@lid")) otherGroupMembers.lids.add(d);
+                                else otherGroupMembers.digits.add(d);
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            let currentGroupAdmins = { jids: new Set(), digits: new Set(), lids: new Set() };
+            try {
+                const curMeta = await sock.groupMetadata(groupId);
+                for (const p of curMeta?.participants || []) {
+                    if (p?.admin === "admin" || p?.admin === "superadmin") {
+                        const candidates = [p?.id, p?.jid, p?.lid].filter(Boolean);
+                        for (const c of candidates) {
+                            const s = String(c);
+                            currentGroupAdmins.jids.add(s);
+                            const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) {
+                                if (s.endsWith("@lid")) currentGroupAdmins.lids.add(d);
+                                else currentGroupAdmins.digits.add(d);
+                            }
+                        }
+                    }
+                }
+            } catch (_) {}
+
+            const kickedDuplicate = new Set();
+            for (const pt of event.participants || []) {
+                const rawJid = typeof pt === "string" ? pt : (pt?.jid || pt?.id || pt?.lid || "");
+                const rawLid = typeof pt === "object" && pt?.lid ? String(pt.lid) : "";
+                if (!rawJid && !rawLid) continue;
+
+                const primaryJid = rawJid || rawLid;
+                const d1 = String(rawJid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                const d2 = String(rawLid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                const isLidPrimary = String(primaryJid).endsWith("@lid");
+
+                const isBot =
+                    (botDigits && (d1 === botDigits || d2 === botDigits)) ||
+                    (botLidDigits && (d1 === botLidDigits || d2 === botLidDigits));
+                if (isBot) continue;
+
+                const isAdminUser =
+                    (d1 && extraAdminDigitsSet.has(d1)) ||
+                    (d2 && extraAdminDigitsSet.has(d2)) ||
+                    currentGroupAdmins.jids.has(rawJid) ||
+                    (rawLid && currentGroupAdmins.jids.has(rawLid)) ||
+                    (d1 && (currentGroupAdmins.digits.has(d1) || currentGroupAdmins.lids.has(d1))) ||
+                    (d2 && (currentGroupAdmins.digits.has(d2) || currentGroupAdmins.lids.has(d2)));
+                if (isAdminUser) continue;
+
+                const alreadyInOtherGroup =
+                    (rawJid && otherGroupMembers.jids.has(rawJid)) ||
+                    (rawLid && otherGroupMembers.jids.has(rawLid)) ||
+                    (d1 && (otherGroupMembers.digits.has(d1) || otherGroupMembers.lids.has(d1))) ||
+                    (d2 && (otherGroupMembers.digits.has(d2) || otherGroupMembers.lids.has(d2)));
+
+                if (alreadyInOtherGroup) {
+                    const mentionTarget = rawJid || rawLid;
+                    const mentionNum = d1 || d2 || String(mentionTarget).split("@")[0];
+                    try {
+                        await sock.sendMessage(groupId, {
+                            text: `@${mentionNum}\nඔයා දැනටමත් එක group එකක ඉන්නවා, ඒ හින්දා තව group එකකට join වෙන්න අවසර නැහැ.`,
+                            mentions: mentionTarget ? [mentionTarget] : []
+                        });
+                    } catch (_) {}
+                    try {
+                        await sock.groupParticipantsUpdate(groupId, [mentionTarget], "remove");
+                    } catch (_) {}
+                    kickedDuplicate.add(primaryJid);
+                    if (rawJid) kickedDuplicate.add(rawJid);
+                    if (rawLid) kickedDuplicate.add(rawLid);
+                }
+            }
+
+            if (Array.isArray(event.participants) && kickedDuplicate.size > 0) {
+                event.participants = event.participants.filter((pt) => {
+                    const id = typeof pt === "string" ? pt : (pt?.jid || pt?.id || pt?.lid || "");
+                    const lid = typeof pt === "object" && pt?.lid ? String(pt.lid) : "";
+                    return !kickedDuplicate.has(id) && (!lid || !kickedDuplicate.has(lid));
+                });
+            }
 
             const WELCOME_MS = 30 * 60 * 1000;
             global.__ifslsWelcomeQueue = global.__ifslsWelcomeQueue || new Map();
