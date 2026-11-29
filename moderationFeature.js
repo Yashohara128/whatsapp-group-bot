@@ -402,10 +402,21 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
                 await sock.sendMessage(groupId, {
                     text:
                         `⚠️ @${senderNum}\n` +
-                        `මෙම කණ්ඩායම තුළ අවසර නැති Links / WhatsApp Group / Telegram / ව්‍යාපාරික Links Share කිරීම තහනම්! මෙය ඔබගේ *පළමු අවවාදයයි*. 🚫`,
+                        `මෙම කණ්ඩායම තුළ වෙනත් WhatsApp Group ලින්ක්, ටෙලිග්‍රෑම් ලින්ක් හෝ ව්‍යාපාරික දේවල් Share කිරීම තහනම්! ඔයාට group link share කරගන්න අවශ්‍යනම් group admin කෙනෙක් හරහා යොමු කරන්න 🤠.\n\n` +
+                        `මෙය ඔබගේ *පළමු අවවාදයයි*. නැවත දැමුවහොත් ගෲප් එකෙන් ඉවත් කරනු ලැබේ කරුණාකර link එක group එකෙන් ඉවත් කරගන්න. 🚫\n\n` +
+                        `ඔබට මෙම සමූහය සඳහා අවසර ඇති links වනුයේ පහත සඳහන් links පමණී:\n` +
+                        `• studentloans.mohe.gov.lk\n` +
+                        `• youtube.com\n` +
+                        `• drive.google.com\n` +
+                        `• zoom.us\n` +
+                        `• teams.microsoft.com\n` +
+                        `• docs.google.com\n` +
+                        `• forms.gle\n` +
+                        `• classroom.google.com\n` +
+                        `• facebook.com`,
                     mentions: senderJid ? [senderJid] : []
                 });
-            } else {
+                        } else {
                 await banAndMaybeRemove(sock, groupId, senderJid, "Repeated unauthorized/prohibited links");
             }
             return true;
@@ -426,7 +437,6 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
 
     return false;
 }
-
 module.exports = {
     moderateGroupMessage,
     blacklistedUsers
