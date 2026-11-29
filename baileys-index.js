@@ -1273,133 +1273,166 @@ function startWelcomeBatchScheduler(sock) {
                         continue;
                     }
 
-                    const groupMemberData = [];
-                    for (const gid of TARGET_GROUP_IDS) {
-                        try {
-                            const meta = await sock.groupMetadata(gid);
-                            const membersByPerson = new Map();
-                            const adminPersonKeys = new Set();
+                    const mainGroupIds = TARGET_GROUP_IDS.filter((id) => id !== chatId);
+                    const scanGroupIds = mainGroupIds.length >= 2 ? mainGroupIds.slice(0, 2) : TARGET_GROUP_IDS.slice(0, 2);
 
-                            for (const p of meta?.participants || []) {
-                                const rawIds = [p?.jid, p?.phoneNumber, p?.id, p?.lid].filter(Boolean).map(String);
-                                let phoneDigits = "";
-                                let lidDigits = "";
-                                for (const r of rawIds) {
-                                    const d = r.split("@")[0].split(":")[0].replace(/\D/g, "");
-                                    if (!d) continue;
-                                    if (r.endsWith("@lid")) {
-                                        if (!lidDigits) lidDigits = d;
-                                    } else {
-                                        if (!phoneDigits) phoneDigits = d;
-                                    }
-                                }
-                                const personKey = phoneDigits ? `num:${phoneDigits}` : (lidDigits ? `lid:${lidDigits}` : rawIds[0]);
-                                if (!personKey) continue;
+                    const fetchGroupSnapshot = async (gid) => {
+                        const meta = await sock.groupMetadata(gid);
+                        const subject = meta?.subject || gid;
+                        const participants = Array.isArray(meta?.participants) ? meta.participants : [];
 
-                                const isAdm =
-                                    p?.admin === "admin" ||
-                                    p?.admin === "superadmin" ||
-                                    (phoneDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(phoneDigits)) ||
-                                    (lidDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(lidDigits));
+                        const uniquePeople = new Map();
+                        const adminKeys = new Set();
 
-                                if (isAdm) {
-                                    adminPersonKeys.add(personKey);
-                                }
-
-                                const name =
-                                    p?.notify ||
-                                    p?.verifiedName ||
-                                    p?.name ||
-                                    (phoneDigits ? `+${phoneDigits}` : `LID:${lidDigits}`);
-
-                                if (!membersByPerson.has(personKey)) {
-                                    membersByPerson.set(personKey, {
-                                        personKey,
-                                        phoneDigits,
-                                        lidDigits,
-                                        name,
-                                        isAdm
-                                    });
+                        for (const p of participants) {
+                            const rawIds = [p?.jid, p?.phoneNumber, p?.id, p?.lid].filter(Boolean).map(String);
+                            let phoneDigits = "";
+                            let lidDigits = "";
+                            for (const r of rawIds) {
+                                const d = r.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                if (!d) continue;
+                                if (r.endsWith("@lid")) {
+                                    if (!lidDigits) lidDigits = d;
                                 } else {
-                                    const cur = membersByPerson.get(personKey);
-                                    if (!cur.phoneDigits && phoneDigits) cur.phoneDigits = phoneDigits;
-                                    if (!cur.lidDigits && lidDigits) cur.lidDigits = lidDigits;
-                                    if (cur.name && cur.name.startsWith("LID:") && name && !name.startsWith("LID:")) {
-                                        cur.name = name;
-                                    }
+                                    if (!phoneDigits) phoneDigits = d;
                                 }
                             }
 
-                            groupMemberData.push({
-                                gid,
-                                subject: meta?.subject || gid,
-                                membersByPerson,
-                                adminPersonKeys
-                            });
+                            const personKey = phoneDigits
+                                ? `num:${phoneDigits}`
+                                : (lidDigits ? `lid:${lidDigits}` : rawIds[0]);
+                            if (!personKey) continue;
+
+                            const isAdm =
+                                p?.admin === "admin" ||
+                                p?.admin === "superadmin" ||
+                                (phoneDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(phoneDigits)) ||
+                                (lidDigits && Array.isArray(EXTRA_ADMINS) && EXTRA_ADMINS.includes(lidDigits));
+
+                            if (isAdm) {
+                                adminKeys.add(personKey);
+                            }
+
+                            const waUsername =
+                                (p?.notify && String(p.notify).trim()) ||
+                                (p?.name && String(p.name).trim()) ||
+                                (p?.verifiedName && String(p.verifiedName).trim()) ||
+                                "Unknown User";
+
+                            if (!uniquePeople.has(personKey)) {
+                                uniquePeople.set(personKey, {
+                                    personKey,
+                                    phoneDigits,
+                                    lidDigits,
+                                    waUsername,
+                                    isAdm
+                                });
+                            } else {
+                                const existing = uniquePeople.get(personKey);
+                                if (!existing.phoneDigits && phoneDigits) existing.phoneDigits = phoneDigits;
+                                if (!existing.lidDigits && lidDigits) existing.lidDigits = lidDigits;
+                                if (
+                                    (existing.waUsername === "Unknown User" || !existing.waUsername) &&
+                                    waUsername &&
+                                    waUsername !== "Unknown User"
+                                ) {
+                                    existing.waUsername = waUsername;
+                                }
+                                if (isAdm) existing.isAdm = true;
+                            }
+                        }
+
+                        const totalMembers = uniquePeople.size;
+                        const adminMembers = [...uniquePeople.values()].filter((x) => x.isAdm || adminKeys.has(x.personKey)).length;
+                        const nonAdminMap = new Map();
+                        for (const [k, v] of uniquePeople.entries()) {
+                            if (!v.isAdm && !adminKeys.has(k)) {
+                                nonAdminMap.set(k, v);
+                            }
+                        }
+
+                        return {
+                            gid,
+                            subject,
+                            totalMembers,
+                            adminMembers,
+                            nonAdminMap
+                        };
+                    };
+
+                    const snapshots = [];
+                    for (const gid of scanGroupIds) {
+                        try {
+                            snapshots.push(await fetchGroupSnapshot(gid));
                         } catch (e) {
-                            groupMemberData.push({
+                            snapshots.push({
                                 gid,
                                 subject: gid,
-                                membersByPerson: new Map(),
-                                adminPersonKeys: new Set(),
+                                totalMembers: 0,
+                                adminMembers: 0,
+                                nonAdminMap: new Map(),
                                 error: e?.message || String(e)
                             });
                         }
                     }
 
-                    const personToGroups = new Map();
-                    for (const g of groupMemberData) {
-                        for (const [pkey, info] of g.membersByPerson.entries()) {
-                            if (g.adminPersonKeys.has(pkey) || info.isAdm) continue;
-                            if (!personToGroups.has(pkey)) {
-                                personToGroups.set(pkey, {
-                                    info,
-                                    groups: []
-                                });
-                            }
-                            const entry = personToGroups.get(pkey);
-                            if (!entry.info.phoneDigits && info.phoneDigits) entry.info.phoneDigits = info.phoneDigits;
-                            if (!entry.info.lidDigits && info.lidDigits) entry.info.lidDigits = info.lidDigits;
-                            if (entry.info.name && entry.info.name.startsWith("LID:") && info.name && !info.name.startsWith("LID:")) {
-                                entry.info.name = info.name;
-                            }
-                            if (!entry.groups.includes(g.subject)) {
-                                entry.groups.push(g.subject);
-                            }
+                    const g1 = snapshots[0] || { subject: "Group 01", totalMembers: 0, adminMembers: 0, nonAdminMap: new Map() };
+                    const g2 = snapshots[1] || { subject: "Group 02", totalMembers: 0, adminMembers: 0, nonAdminMap: new Map() };
+
+                    const duplicateList = [];
+                    for (const [pkey, p1] of g1.nonAdminMap.entries()) {
+                        if (g2.nonAdminMap.has(pkey)) {
+                            const p2 = g2.nonAdminMap.get(pkey);
+                            const phoneDisplay = p1.phoneDigits
+                                ? `+${p1.phoneDigits}`
+                                : (p2.phoneDigits ? `+${p2.phoneDigits}` : `LID:${p1.lidDigits || p2.lidDigits || "N/A"}`);
+                            const nameDisplay =
+                                (p1.waUsername && p1.waUsername !== "Unknown User" ? p1.waUsername : null) ||
+                                (p2.waUsername && p2.waUsername !== "Unknown User" ? p2.waUsername : null) ||
+                                "Unknown User";
+
+                            duplicateList.push({
+                                phoneDisplay,
+                                nameDisplay
+                            });
                         }
                     }
 
-                    const duplicates = [];
-                    for (const [, val] of personToGroups.entries()) {
-                        if (val.groups.length > 1) {
-                            duplicates.push(val);
-                        }
-                    }
+                    const summaryMsg =
+                        `📊 *IFSLS GROUPS REAL-TIME SUMMARY*\n\n` +
+                        `📌 *${g1.subject}*\n` +
+                        `Total members :- *${g1.totalMembers}*${g1.error ? ` ⚠️ (${g1.error})` : ""}\n` +
+                        `admin members :- *${g1.adminMembers}*\n\n` +
+                        `📌 *${g2.subject}*\n` +
+                        `Total members :- *${g2.totalMembers}*${g2.error ? ` ⚠️ (${g2.error})` : ""}\n` +
+                        `admin members :- *${g2.adminMembers}*\n\n` +
+                        `🔁 *Duplicate Members (In Both Groups):* *${duplicateList.length}*`;
 
-                    let report = `🔎 *IFSLS Duplicate Member Report (/dupcheck)*\n\n`;
-                    for (const g of groupMemberData) {
-                        const nonAdmCount = [...g.membersByPerson.keys()].filter((k) => !g.adminPersonKeys.has(k)).length;
-                        report += `• *${g.subject}*: ${g.membersByPerson.size} total (${nonAdmCount} members)${g.error ? ` ⚠️ (${g.error})` : ""}\n`;
-                    }
-                    report += `\n👥 *Members in 2+ Target Groups:* *${duplicates.length}*\n`;
-                    report += `_Note: WhatsApp hides phone numbers for LID-only participants unless exposed in metadata._\n\n`;
+                    await replyText(summaryMsg);
 
-                    if (duplicates.length > 0) {
-                        const preview = duplicates.slice(0, 15);
-                        preview.forEach((item, idx) => {
-                            const label = item.info.phoneDigits
-                                ? `+${item.info.phoneDigits}`
-                                : `${item.info.name} (LID: ${item.info.lidDigits || "N/A"})`;
-                            report += `${idx + 1}. *${label}*\n   ↳ Groups: ${item.groups.join(" | ")}\n`;
+                    if (duplicateList.length === 0) {
+                        await sock.sendMessage(chatId, {
+                            text: `✅ No duplicate non-admin members found between *${g1.subject}* and *${g2.subject}*.`
                         });
-                        if (duplicates.length > 15) {
-                            report += `\n...and *${duplicates.length - 15}* more members in multiple groups.`;
-                        }
                     } else {
-                        report += `✅ No cross-group duplicates detected among non-admin members.`;
-                    }
+                        const chunkSize = 40;
+                        for (let i = 0; i < duplicateList.length; i += chunkSize) {
+                            const slice = duplicateList.slice(i, i + chunkSize);
+                            let partText = i === 0
+                                ? `📋 *DUPLICATE MEMBERS LIST (${duplicateList.length})*\n\n`
+                                : `📋 *DUPLICATE MEMBERS LIST (Cont. ${i + 1}-${i + slice.length})*\n\n`;
 
-                    await replyText(report.trim());
+                            slice.forEach((m, idx) => {
+                                const num = i + idx + 1;
+                                partText += `${num}. *${m.phoneDisplay}* | *${m.nameDisplay}* — you have in all IFSLS group you are duplicate member\n`;
+                            });
+
+                            await sock.sendMessage(chatId, { text: partText.trim() });
+                            if (i + chunkSize < duplicateList.length) {
+                                await new Promise((r) => setTimeout(r, 700));
+                            }
+                        }
+                    }
                     continue;
                 }
                 if (!TARGET_GROUP_IDS.includes(chatId)) continue;
