@@ -1201,6 +1201,44 @@ function startWelcomeBatchScheduler(sock) {
         }
     });
 
+    sock.ev.on("contacts.upsert", (contacts) => {
+        try {
+            for (const c of Array.isArray(contacts) ? contacts : []) {
+                const n = c?.notify || c?.name || c?.verifiedName;
+                if (n) __recordKnownName([c?.id, c?.jid, c?.lid], n);
+            }
+        } catch (_) {}
+    });
+    sock.ev.on("contacts.update", (updates) => {
+        try {
+            for (const c of Array.isArray(updates) ? updates : []) {
+                const n = c?.notify || c?.name || c?.verifiedName;
+                if (n) __recordKnownName([c?.id, c?.jid, c?.lid], n);
+            }
+        } catch (_) {}
+    });
+    sock.ev.on("chats.upsert", (chats) => {
+        try {
+            for (const ch of Array.isArray(chats) ? chats : []) {
+                const n = ch?.name || ch?.subject;
+                if (n && !String(ch?.id || "").endsWith("@g.us")) __recordKnownName([ch?.id, ch?.lid], n);
+            }
+        } catch (_) {}
+    });
+    sock.ev.on("messaging-history.set", ({ contacts, messages }) => {
+        try {
+            for (const c of Array.isArray(contacts) ? contacts : []) {
+                const n = c?.notify || c?.name || c?.verifiedName;
+                if (n) __recordKnownName([c?.id, c?.jid, c?.lid], n);
+            }
+            for (const m of Array.isArray(messages) ? messages : []) {
+                if (m?.pushName) {
+                    __recordKnownName([m?.key?.participant, m?.key?.participantPn, m?.participant, m?.key?.remoteJid], m.pushName);
+                }
+            }
+        } catch (_) {}
+    });
+
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
         if (type !== "notify") return;
 
