@@ -1383,9 +1383,8 @@ function startWelcomeBatchScheduler(sock) {
                     for (const [pkey, p1] of g1.nonAdminMap.entries()) {
                         if (g2.nonAdminMap.has(pkey)) {
                             const p2 = g2.nonAdminMap.get(pkey);
-                            const phoneDisplay = p1.phoneDigits
-                                ? `+${p1.phoneDigits}`
-                                : (p2.phoneDigits ? `+${p2.phoneDigits}` : `LID:${p1.lidDigits || p2.lidDigits || "N/A"}`);
+                            const rawPhone = p1.phoneDigits || p2.phoneDigits || "";
+                            const phoneDisplay = rawPhone ? `+${rawPhone}` : "Unknown Number";
                             const nameDisplay =
                                 (p1.waUsername && p1.waUsername !== "Unknown User" ? p1.waUsername : null) ||
                                 (p2.waUsername && p2.waUsername !== "Unknown User" ? p2.waUsername : null) ||
