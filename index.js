@@ -83,11 +83,12 @@ async function handleNonSriLankanOnGroupAdd(sock, groupId, participants) {
     return kickedSet;
 }
 
-function buildWelcomeForUser(digitsOrTag) {
-    const label = digitsOrTag || "student";
+function buildWelcomeForUser(displayLabel, useAtPrefix = true) {
+    const cleanLabel = String(displayLabel || "student").trim();
+    const greetingTarget = useAtPrefix ? ("@" + cleanLabel.replace(/^@+/, "")) : ("*" + cleanLabel + "*");
     const firstMsg =
         "🎓 *Welcome to IFSLS 11th INTAKE MAIN GROUP* 🎓\n\n" +
-        "👋 Hello / ආයුබෝවන් @" + label + ",\n\n" +
+        "👋 Hello / ආයුබෝවන් " + greetingTarget + ",\n\n" +
         "Please follow these group guidelines to maintain a good learning environment.\n" +
         "කරුණාකර සමූහයේ යහපැවැත්ම උදෙසා පහත නීති මාලාව පිළිපදින්න.\n\n" +
         "*GROUP RULES / නීති මාලාව:*\n" +
@@ -130,28 +131,116 @@ function buildWelcomeForUser(digitsOrTag) {
     return { firstMsg, secondMsg };
 }
 
+async function resolveWelcomeIdentity(sock, u, targetJid) {
+    const rawDigits = String((u && u.digits) || targetJid.split("@")[0] || "").split(":")[0].replace(/\D/g, "");
+    let phoneJid = targetJid.endsWith("@s.whatsapp.net") ? targetJid : "";
+    let phoneDigits = phoneJid ? rawDigits : "";
+    let mentionJid = targetJid;
+    let userName = "";
+
+    const isUsableName = (val) => {
+        if (!val) return false;
+        const s = String(val).trim();
+        if (!s || s === "." || s === "~") return false;
+        if (/^[+\d\s()-]+$/.test(s)) return false;
+        return true;
+    };
+
+    const directNames = [u?.name, u?.pushName, u?.notify, u?.verifiedName];
+    for (const n of directNames) {
+        if (isUsableName(n)) { userName = String(n).trim(); break; }
+    }
+
+    if (!phoneJid && targetJid.endsWith("@lid")) {
+        try {
+            const mappedPn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(targetJid);
+            if (mappedPn) {
+                const pnStr = String(mappedPn).includes("@") ? String(mappedPn) : (String(mappedPn).replace(/\D/g, "") + "@s.whatsapp.net");
+                const pnDigits = pnStr.split("@")[0].split(":")[0].replace(/\D/g, "");
+                if (pnDigits) {
+                    phoneJid = pnDigits + "@s.whatsapp.net";
+                    phoneDigits = pnDigits;
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (u && u.groupId) {
+        try {
+            const meta = await sock.groupMetadata(u.groupId);
+            for (const p of meta?.participants || []) {
+                const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean).map(String);
+                const matches = pIds.some((id) => {
+                    if (id === targetJid || (phoneJid && id === phoneJid)) return true;
+                    const d = id.split("@")[0].split(":")[0].replace(/\D/g, "");
+                    return d && ((rawDigits && d === rawDigits) || (phoneDigits && d === phoneDigits));
+                });
+                if (!matches) continue;
+
+                for (const id of pIds) {
+                    if (id.endsWith("@s.whatsapp.net")) {
+                        const d = id.split("@")[0].split(":")[0].replace(/\D/g, "");
+                        if (d) { phoneJid = d + "@s.whatsapp.net"; phoneDigits = d; }
+                    }
+                }
+                if (!userName) {
+                    for (const n of [p?.notify, p?.name, p?.verifiedName]) {
+                        if (isUsableName(n)) { userName = String(n).trim(); break; }
+                    }
+                }
+                break;
+            }
+        } catch (_) {}
+    }
+
+    if (!userName) {
+        const stores = [sock?.contacts, sock?.store?.contacts].filter((s) => s && typeof s === "object");
+        const lookupKeys = [targetJid, phoneJid].filter(Boolean);
+        for (const st of stores) {
+            for (const k of lookupKeys) {
+                const c = st[k];
+                if (c) {
+                    for (const n of [c?.notify, c?.name, c?.verifiedName]) {
+                        if (isUsableName(n)) { userName = String(n).trim(); break; }
+                    }
+                }
+                if (userName) break;
+            }
+            if (userName) break;
+        }
+    }
+
+    if (phoneJid) mentionJid = phoneJid;
+    const fallbackDigits = phoneDigits || rawDigits || "student";
+    return { userName, phoneDigits, fallbackDigits, mentionJid };
+}
+
 async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
     for (const u of list) {
         if (checkBlacklistFn && checkBlacklistFn(u.jid)) continue;
         const targetJid = u && u.jid ? String(u.jid) : (u && u.digits ? String(u.digits) + "@lid" : null);
         if (!targetJid) continue;
-        const tagDigits = String((u && u.digits) || targetJid.split("@")[0] || "student").replace(/\D/g, "") || "student";
-        const { firstMsg, secondMsg } = buildWelcomeForUser(tagDigits);
+
+        const { userName, fallbackDigits, mentionJid } = await resolveWelcomeIdentity(sock, u, targetJid);
+        const dmLabel = userName || fallbackDigits;
+        const { firstMsg, secondMsg } = buildWelcomeForUser(dmLabel, !userName);
+
         let delivered = false;
         try {
             await sock.sendMessage(targetJid, { text: firstMsg });
             await new Promise((r) => setTimeout(r, 2500));
             await sock.sendMessage(targetJid, { text: secondMsg });
-            console.log("📩 [WELCOME DM SENT] To:", targetJid);
+            console.log("📩 [WELCOME DM SENT] To:", targetJid, "| Name:", userName || "(none)", "| Fallback:", fallbackDigits);
             delivered = true;
         } catch (err) {
             console.error("⚠️ [WELCOME DM FAILED] To:", targetJid, ":", err.message);
         }
         if (!delivered && u && u.groupId) {
             try {
-                const mentionText = "@" + tagDigits + "\n\n" + firstMsg + "\n\n" + secondMsg;
-                await sock.sendMessage(u.groupId, { text: mentionText, mentions: [targetJid] });
-                console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| User:", targetJid);
+                const { firstMsg: grpFirst, secondMsg: grpSecond } = buildWelcomeForUser(fallbackDigits, true);
+                const mentionText = grpFirst + "\n\n" + grpSecond;
+                await sock.sendMessage(u.groupId, { text: mentionText, mentions: [mentionJid] });
+                console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| Mention:", mentionJid, "| Name:", userName || "(none)");
             } catch (gErr) {
                 console.error("❌ [WELCOME FALLBACK ERROR]:", gErr.message);
             }
