@@ -1995,18 +1995,18 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                     await handleCommonQuestionAutoReply(fakeMsg, chatId, textLower);
                 }
                 const trimmedForCmd = text.replace(/^\s+/, "");
-                if (trimmedForCmd.startsWith("/")) {
-                    const senderJid = msg.key?.participant || msg.key?.remoteJid || "";
-                    const senderNum = String(senderJid).split("@")[0].replace(/\D/g, "") || "user";
+                if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
+                    const senderJid = msg.key?.participantPn || msg.key?.participant || msg.participant || "";
+                    const senderNum = String(senderJid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                    const mentionLine = senderNum ? `@${senderNum}\n` : "";
                     await sock.sendMessage(
                         chatId,
                         {
-                            text: `@${senderNum}\nඔයා type කරපු command එකනම් වැරදියි බලන්න මේ menu එකෙ ඔයා හොයන command එක තියද කියල☺️❤️`,
+                            text: `${mentionLine}ඔයා type කරපු command එකනම් වැරදියි බලන්න මේ menu එකෙ ඔයා හොයන command එක තියද කියල☺️❤️\n\n${MENU_MESSAGE}`,
                             mentions: senderJid ? [senderJid] : []
                         },
                         { quoted: msg }
                     );
-                    await sock.sendMessage(chatId, { text: MENU_MESSAGE });
                     continue;
                 }
             } catch (err) {
