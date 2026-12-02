@@ -3,7 +3,7 @@ const DEFAULT_SHEET_CSV_URL =
 
 let cachedRows = null;
 let lastFetchTime = 0;
-const CACHE_MS = 60 * 1000;
+const CACHE_MS = 10 * 1000;
 
 function splitCsvLine(line) {
   const cols = [];
@@ -56,92 +56,153 @@ function calcZStats(zList) {
   return { count: valid.length, min, max, avg };
 }
 
+function formatDiff(diff) {
+  const sign = diff >= 0 ? "+" : "";
+  return `${sign}${diff.toFixed(4)}`;
+}
+
+function evaluateDegreeEligibility(studentZ, dStats) {
+  if (studentZ === null || studentZ === undefined) return null;
+  if (!dStats) {
+    return {
+      eligible: false,
+      statusLine: "⚪ *Status:* No Z-score records yet for comparison"
+    };
+  }
+
+  const diffFromMin = studentZ - dStats.min;
+  const diffFromAvg = studentZ - dStats.avg;
+
+  if (studentZ >= dStats.avg) {
+    return {
+      eligible: true,
+      statusLine: `✅ *Status:* *OK — Strong Match* (${formatDiff(diffFromAvg)} vs degree avg)`
+    };
+  }
+  if (studentZ >= dStats.min) {
+    return {
+      eligible: true,
+      statusLine: `✅ *Status:* *OK — Eligible* (${formatDiff(diffFromMin)} above recorded min)`
+    };
+  }
+  if (diffFromMin >= -0.05) {
+    return {
+      eligible: false,
+      statusLine: `🟡 *Status:* *Borderline* (${formatDiff(diffFromMin)} below recorded min)`
+    };
+  }
+  return {
+    eligible: false,
+    statusLine: `❌ *Status:* *Below Recorded Min* (${formatDiff(diffFromMin)} vs min)`
+  };
+}
+
 function getChoiceSummary(rows) {
   if (!rows || rows.length === 0) {
     return {
+      total: 0,
       yesCount: 0,
       noCount: 0,
+      yesPct: "0.0",
+      noPct: "0.0",
       yesStats: null,
-      noStats: null,
-      majorityText: "No data"
+      noStats: null
     };
   }
 
   const yesRows = rows.filter((r) => r.isFirstChoice);
   const noRows = rows.filter((r) => !r.isFirstChoice);
-
-  const yesStats = calcZStats(yesRows.map((r) => r.zScore));
-  const noStats = calcZStats(noRows.map((r) => r.zScore));
-
-  let majorityText = `Equal split (${yesRows.length} Yes / ${noRows.length} No)`;
-  if (yesRows.length > noRows.length) {
-    majorityText = `Most students: First Choice (${yesRows.length}/${rows.length} Yes)`;
-  } else if (noRows.length > yesRows.length) {
-    majorityText = `Most students: Not First Choice (${noRows.length}/${rows.length} No)`;
-  }
+  const total = rows.length;
 
   return {
+    total,
     yesCount: yesRows.length,
     noCount: noRows.length,
-    yesStats,
-    noStats,
-    majorityText
+    yesPct: ((yesRows.length / total) * 100).toFixed(1),
+    noPct: ((noRows.length / total) * 100).toFixed(1),
+    yesStats: calcZStats(yesRows.map((r) => r.zScore)),
+    noStats: calcZStats(noRows.map((r) => r.zScore))
   };
 }
 
-function buildBranchDegreeBlocks(rows) {
-  const branchMap = new Map();
+function buildCampusDegreeBlocks(rows, studentZ) {
+  const degreeMap = new Map();
 
   for (const r of rows) {
-    const rawBranch = (r.campus || "").trim();
-    const branchLabel = rawBranch && rawBranch.toLowerCase() !== "n/a" ? rawBranch : "General / Unspecified";
-    const branchKey = branchLabel.toLowerCase();
-
-    if (!branchMap.has(branchKey)) {
-      branchMap.set(branchKey, {
-        branch: branchLabel,
-        allZ: [],
-        degrees: new Map()
-      });
-    }
-
-    const branchEntry = branchMap.get(branchKey);
-    if (typeof r.zScore === "number" && Number.isFinite(r.zScore)) {
-      branchEntry.allZ.push(r.zScore);
-    }
-
     const rawDegree = (r.degree || "").trim();
-    const degreeLabel = rawDegree && rawDegree.toLowerCase() !== "n/a" ? rawDegree : "Unspecified Degree";
+    const degreeLabel =
+      rawDegree && rawDegree.toLowerCase() !== "n/a" ? rawDegree : "Unspecified Degree";
     const degreeKey = degreeLabel.toLowerCase();
 
-    if (!branchEntry.degrees.has(degreeKey)) {
-      branchEntry.degrees.set(degreeKey, {
+    if (!degreeMap.has(degreeKey)) {
+      degreeMap.set(degreeKey, {
         degree: degreeLabel,
-        zList: []
+        records: [],
+        zList: [],
+        streams: new Set(),
+        campuses: new Set()
       });
     }
 
+    const entry = degreeMap.get(degreeKey);
+    entry.records.push(r);
+
     if (typeof r.zScore === "number" && Number.isFinite(r.zScore)) {
-      branchEntry.degrees.get(degreeKey).zList.push(r.zScore);
+      entry.zList.push(r.zScore);
+    }
+    if (r.stream && r.stream.toLowerCase() !== "n/a") {
+      entry.streams.add(r.stream.trim());
+    }
+    if (r.campus && r.campus.toLowerCase() !== "n/a") {
+      entry.campuses.add(r.campus.trim());
     }
   }
 
   const blocks = [];
-  for (const branchEntry of branchMap.values()) {
-    const bStats = calcZStats(branchEntry.allZ);
-    const bAvgStr = bStats ? bStats.avg.toFixed(4) : "N/A";
-    const blockLines = [`• *${branchEntry.branch}* (Branch Avg: ${bAvgStr})`];
+  let eligibleCount = 0;
+  let index = 1;
 
-    for (const degEntry of branchEntry.degrees.values()) {
-      const dStats = calcZStats(degEntry.zList);
-      const dAvgStr = dStats ? `*${dStats.avg.toFixed(4)}* (n=${dStats.count})` : "N/A";
-      blockLines.push(`   ◦ ${degEntry.degree}: ${dAvgStr}`);
+  for (const degEntry of degreeMap.values()) {
+    const dStats = calcZStats(degEntry.zList);
+    const choiceInfo = getChoiceSummary(degEntry.records);
+    const streamsList =
+      degEntry.streams.size > 0 ? [...degEntry.streams].join(", ") : "Not specified";
+
+    const lines = [`*${index}. ${degEntry.degree}* _(n = ${degEntry.records.length})_`];
+
+    if (degEntry.campuses.size > 1) {
+      lines.push(`   • *Campuses:* ${[...degEntry.campuses].join(", ")}`);
     }
 
-    blocks.push(blockLines.join("\n"));
+    if (studentZ !== null && studentZ !== undefined) {
+      const evalRes = evaluateDegreeEligibility(studentZ, dStats);
+      if (evalRes.eligible) eligibleCount++;
+      lines.push(`   • ${evalRes.statusLine}`);
+    }
+
+    lines.push(`   • *Streams:* ${streamsList}`);
+
+    if (dStats) {
+      lines.push(
+        `   • *Avg:* \`${dStats.avg.toFixed(4)}\` | *Min:* \`${dStats.min.toFixed(4)}\` | *Max:* \`${dStats.max.toFixed(4)}\``
+      );
+    } else {
+      lines.push(`   • *Avg:* \`N/A\` | *Min:* \`N/A\` | *Max:* \`N/A\``);
+    }
+
+    lines.push(
+      `   • *1st Choice:* ✅ \`${choiceInfo.yesPct}%\` (${choiceInfo.yesCount}/${choiceInfo.total}) | *Other:* ⚠️ \`${choiceInfo.noPct}%\` (${choiceInfo.noCount}/${choiceInfo.total})`
+    );
+
+    blocks.push(lines.join("\n"));
+    index++;
   }
 
-  return blocks;
+  return {
+    blocks,
+    totalDegrees: degreeMap.size,
+    eligibleCount
+  };
 }
 
 function extractDegreeAndChoice(headers, row) {
@@ -199,8 +260,12 @@ function csvToRecords(csvText) {
   const idxYear = headers.findIndex((h) => h.includes("year"));
   const idxIntake = headers.findIndex((h) => h.includes("intake"));
   const idxZ = headers.findIndex((h) => h.includes("z"));
-  const idxCampus = headers.findIndex((h) => h.includes("campus") || h.includes("institute") || h.includes("university"));
-  const idxLocation = headers.findIndex((h) => h.includes("location") || h.includes("branch") || h.includes("city"));
+  const idxCampus = headers.findIndex(
+    (h) => h.includes("campus") || h.includes("institute") || h.includes("university")
+  );
+  const idxLocation = headers.findIndex(
+    (h) => h.includes("location") || h.includes("branch") || h.includes("city")
+  );
 
   const records = [];
 
@@ -245,10 +310,17 @@ async function getStudentRecords() {
     return cachedRows;
   }
 
-  const sheetCsvUrl = (process.env.GOOGLE_SHEET_CSV_URL || DEFAULT_SHEET_CSV_URL).trim();
+  const baseCsvUrl = (process.env.GOOGLE_SHEET_CSV_URL || DEFAULT_SHEET_CSV_URL).trim();
+  const separator = baseCsvUrl.includes("?") ? "&" : "?";
+  const realtimeUrl = `${baseCsvUrl}${separator}_t=${now}`;
 
   try {
-    const res = await fetch(sheetCsvUrl);
+    const res = await fetch(realtimeUrl, {
+      headers: {
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache"
+      }
+    });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
@@ -288,7 +360,9 @@ function parseQuery(input) {
 }
 
 function resolveCampusTitle(keyword, filtered) {
-  const rawCampuses = [...new Set(filtered.map((r) => r.campus).filter((c) => c && c.toLowerCase() !== "n/a"))];
+  const rawCampuses = [
+    ...new Set(filtered.map((r) => r.campus).filter((c) => c && c.toLowerCase() !== "n/a"))
+  ];
   if (keyword) {
     const upperKw = keyword.toUpperCase();
     const matchedPrefixes = rawCampuses.filter((c) => c.toUpperCase().includes(upperKw));
@@ -308,13 +382,13 @@ async function buildCutoffReply(rawArgs) {
 
   if (!keyword && zScore === null) {
     return [
-      "📌 *IFSLS Cutoff & Z-Score Check*",
+      "🎓 *IFSLS Z-Score & Campus Cutoff Analytics*",
       "",
-      "• By Campus: `/cutoff sliit` or `/cutoff icbt`",
-      "• By Z-Score: `/cutoff 0.578` or `/zcheck 0.578`",
-      "• Campus + Z-Score: `/cutoff sliit 0.578`",
+      "• *By Campus:* `/cutoff sliit` or `/cutoff horizon`",
+      "• *By Z-Score:* `/cutoff 1.5420` or `/zcheck 1.5420`",
+      "• *Campus + Z-Score:* `/cutoff horizon 1.5420`",
       "",
-      "⚠️ _Peer-submitted preference trend only; not an official cutoff._"
+      "⚠️ _Realtime peer-submitted data reference only; not an official cutoff._"
     ].join("\n");
   }
 
@@ -322,6 +396,8 @@ async function buildCutoffReply(rawArgs) {
   if (records.length === 0) {
     return "📭 Sheet එකෙන් දත්ත ලබාගන්න බැරි වුණා හෝ තාම form submissions නැහැ.";
   }
+
+  const allIslandStats = calcZStats(records.map((r) => r.zScore));
 
   let filtered = records;
   if (keyword) {
@@ -334,44 +410,82 @@ async function buildCutoffReply(rawArgs) {
   }
 
   if (filtered.length === 0) {
-    return `❌ *"${rawArgs.trim()}"* සඳහා records හමු වුණේ නැහැ.\n\n⚠️ _Peer-submitted preference trend only; not an official cutoff._`;
+    return `❌ *"${rawArgs.trim()}"* සඳහා records හමු වුණේ නැහැ.\n\n⚠️ _Realtime peer-submitted data reference only; not an official cutoff._`;
   }
 
-  let targetRows = filtered;
-  if (zScore !== null) {
-    targetRows = filtered.filter((r) => typeof r.zScore === "number" && r.zScore <= zScore);
-  }
+  const campusTitle = resolveCampusTitle(keyword, filtered);
+  const campusStats = calcZStats(filtered.map((r) => r.zScore));
+  const choiceSummary = getChoiceSummary(filtered);
+  const { blocks: degreeBlocks, totalDegrees, eligibleCount } = buildCampusDegreeBlocks(
+    filtered,
+    zScore
+  );
 
-  const rowsForBreakdown = targetRows.length > 0 ? targetRows : filtered;
-  const campusTitle = resolveCampusTitle(keyword, rowsForBreakdown);
-  const branchBlocks = buildBranchDegreeBlocks(rowsForBreakdown);
-
-  const intakes = [...new Set(rowsForBreakdown.map((r) => r.intake).filter((i) => i && i.toLowerCase() !== "n/a"))];
+  const intakes = [
+    ...new Set(filtered.map((r) => r.intake).filter((i) => i && i.toLowerCase() !== "n/a"))
+  ];
   const intakeLabel = intakes.length > 0 ? intakes.join(", ") : "N/A";
 
-  const allStats = calcZStats(rowsForBreakdown.map((r) => r.zScore));
-  const choiceSummary = getChoiceSummary(rowsForBreakdown);
+  const headerLines = [
+    "🎓 *IFSLS Z-Score & Campus Cutoff Analytics*",
+    "━━━━━━━━━━━━━━━━━━━━━━",
+    `🏫 *Campus / Filter:* ${campusTitle}`,
+    zScore !== null
+      ? `📌 *Intake:* ${intakeLabel} | 🧮 *Your Z-Score:* \`${zScore.toFixed(4)}\``
+      : `📌 *Intake:* ${intakeLabel} | 👥 *Total Records:* ${filtered.length}`
+  ];
 
-  let firstChoiceLine = "⭐ *First Choice Average:* ";
-  if (choiceSummary.yesStats) {
-    firstChoiceLine += `*${choiceSummary.yesStats.avg.toFixed(4)}* (${choiceSummary.majorityText})`;
-  } else if (choiceSummary.noStats) {
-    firstChoiceLine += `No 1st-Choice (Yes) Z-scores yet (${choiceSummary.majorityText})`;
-  } else {
-    firstChoiceLine += `No Z-scores submitted yet (${choiceSummary.majorityText})`;
-  }
+  const overallSummaryLines = [
+    `🏛️ *${keyword ? "Campus / Selection" : "Overall"} Z-Score Summary (All Degrees):*`,
+    `• *Average Z-Score:* \`${campusStats ? campusStats.avg.toFixed(4) : "N/A"}\``,
+    `• *Minimum Z-Score:* \`${campusStats ? campusStats.min.toFixed(4) : "N/A"}\``,
+    `• *Maximum Z-Score:* \`${campusStats ? campusStats.max.toFixed(4) : "N/A"}\``,
+    `• *All-Island Peer Average:* \`${allIslandStats ? allIslandStats.avg.toFixed(4) : "N/A"}\` _(n = ${allIslandStats ? allIslandStats.count : 0})_`
+  ];
+
+  const degreesSection = [
+    `📚 *Degrees & Peer Z-Score Breakdown:*`,
+    "━━━━━━━━━━━━━━━━━━━━━━",
+    degreeBlocks.length > 0 ? degreeBlocks.join("\n\n") : "   ◦ No degree records found"
+  ];
+
+  const choiceLines = [
+    "🎯 *First Choice Insights:*",
+    `• *1st Choice Selection:* ✅ \`${choiceSummary.yesPct}%\` (${choiceSummary.yesCount}/${choiceSummary.total} came as 1st Choice)${choiceSummary.yesStats ? ` | Avg: \`${choiceSummary.yesStats.avg.toFixed(4)}\`` : ""}`,
+    `• *Alternative Choice:* ⚠️ \`${choiceSummary.noPct}%\` (${choiceSummary.noCount}/${choiceSummary.total} came as 2nd+ Choice)${choiceSummary.noStats ? ` | Avg: \`${choiceSummary.noStats.avg.toFixed(4)}\`` : ""}`
+  ];
 
   const sections = [
-    `🏫 *Campus:* ${campusTitle}`,
-    zScore !== null
-      ? `📍 *Branches & Degrees (Z ≤ ${zScore.toFixed(4)}):*\n\n${branchBlocks.length > 0 ? branchBlocks.join("\n\n") : "   ◦ No branch or degree records found"}`
-      : `📍 *Branches & Degree Z-Score Averages:*\n\n${branchBlocks.length > 0 ? branchBlocks.join("\n\n") : "   ◦ No branch or degree records found"}`,
-    `📈 *Z-Score Range:* ${allStats ? `${allStats.min.toFixed(4)} – ${allStats.max.toFixed(4)}` : "N/A"}`,
-    `📊 *Z-Score Average:* ${allStats ? allStats.avg.toFixed(4) : "N/A"}`,
-    firstChoiceLine,
-    `🗓️ *IFSLS Intake:* ${intakeLabel}`,
-    "⚠️ _Peer-submitted preference trend only; not an official cutoff._"
+    headerLines.join("\n"),
+    overallSummaryLines.join("\n"),
+    degreesSection.join("\n"),
+    choiceLines.join("\n")
   ];
+
+  if (zScore !== null && campusStats) {
+    const diffCampusAvg = zScore - campusStats.avg;
+    const compareText =
+      diffCampusAvg >= 0
+        ? `✅ *Above Overall Average* (\`${formatDiff(diffCampusAvg)}\` higher than avg)`
+        : `⚠️ *Below Overall Average* (\`${formatDiff(diffCampusAvg)}\` vs avg)`;
+
+    const eligibilitySummary =
+      eligibleCount > 0
+        ? `🥇 *OK — Eligible for ${eligibleCount} out of ${totalDegrees} degree(s) shown*`
+        : `❌ *Currently below recorded minimum for all ${totalDegrees} degree(s) shown*`;
+
+    sections.push(
+      [
+        `🧭 *Your Status (Z-Score: ${zScore.toFixed(4)}):*`,
+        `• ${compareText}`,
+        `• ${eligibilitySummary}`
+      ].join("\n")
+    );
+  }
+
+  sections.push(
+    "⚠️ _Live peer-submitted Google Sheet data. Always verify with official MOHE/IFSLS guidelines._"
+  );
 
   return sections.join("\n\n");
 }
