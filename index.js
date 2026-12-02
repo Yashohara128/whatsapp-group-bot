@@ -309,6 +309,7 @@ function __isUserBlacklisted(jid) {
 }
 
 async function flushWelcomeBatches(sock) {
+    sock = global.__welcomeSock || sock;
     const now = Date.now();
     if (now - (global.__lastWelcomeSentAt || 0) < WELCOME_REST_GAP_MS) {
         return;
@@ -347,6 +348,7 @@ async function flushWelcomeBatches(sock) {
 }
 
 function startWelcomeBatchScheduler(sock) {
+    if (sock) global.__welcomeSock = sock;
     if (global.__welcomeBatchTimerStarted) return;
     global.__welcomeBatchTimerStarted = true;
     setInterval(() => {
