@@ -215,6 +215,28 @@ async function handleBroadcastCommand(sock, chatId, senderJid, text, replyText) 
     await replyText(`✅ *Broadcast Complete!* Sent to ${sentCount}/${TARGET_GROUP_IDS.length} target groups.`);
     return true;
 }
+
+function isForwardedOrVCardMessage(msg) {
+    const m = msg && msg.message;
+    if (!m) return false;
+    const type = Object.keys(m)[0];
+    if (type === "contactMessage" || type === "contactsArrayMessage") return true;
+    const inner =
+        (type && m[type]) ||
+        m.extendedTextMessage ||
+        m.imageMessage ||
+        m.videoMessage ||
+        m.documentMessage ||
+        m.audioMessage ||
+        m.stickerMessage ||
+        null;
+    const ctx = inner && inner.contextInfo;
+    if (ctx && (ctx.isForwarded || Number(ctx.forwardingScore || 0) > 0)) {
+        return true;
+    }
+    return false;
+}
+
 async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
     cleanExpiredBans();
 
