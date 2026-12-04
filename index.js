@@ -310,6 +310,10 @@ function __isUserBlacklisted(jid) {
 
 async function flushWelcomeBatches(sock) {
     sock = global.__welcomeSock || sock;
+    const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
+    if (!sock || !sock.user || (typeof wsState === "number" && wsState !== 1)) {
+        return;
+    }
     const now = Date.now();
     if (now - (global.__lastWelcomeSentAt || 0) < WELCOME_REST_GAP_MS) {
         return;
