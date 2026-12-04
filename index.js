@@ -1905,7 +1905,7 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                 const textLower = text.toLowerCase();
                 const firstWord = textLower.split(/\s+/)[0];
 
-                if (firstWord === "/menu" || firstWord === "/help") {
+                if (firstWord === "/" || firstWord === "/menu" || firstWord === "/help") {
                     await replyText(MENU_MESSAGE);
                     continue;
                 }
@@ -1999,15 +1999,59 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                     };
                     await handleCommonQuestionAutoReply(fakeMsg, chatId, textLower);
                 }
-                const trimmedForCmd = text.replace(/^\s+/, "");
+                function __levenshteinDist(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+    }
+    return dp[m][n];
+}
+function __suggestCommands(rawCmd) {
+    const q = String(rawCmd || "").trim().toLowerCase().split(/\s+/)[0];
+    if (!q.startsWith("/") || q.length < 2) return [];
+    const allCmds = Array.from(new Set([
+        ...Object.keys(typeof ifslsAnswers === "object" && ifslsAnswers ? ifslsAnswers : {}),
+        ...Object.keys(typeof campusAnswers === "object" && campusAnswers ? campusAnswers : {}),
+        "/menu", "/help", "/guidepdf-si", "/guidepdf-ta", "/guidepdf-en",
+        "/deadline", "/status", "/ai", "/listgroups", "/dupcheck"
+    ]));
+    const qBody = q.slice(1);
+    const scored = allCmds.map((cmd) => {
+        const cBody = cmd.slice(1);
+        let score = 0;
+        if (cBody.startsWith(qBody) || qBody.startsWith(cBody)) score += 6;
+        else if (cBody.includes(qBody) || qBody.includes(cBody)) score += 4;
+        const dist = __levenshteinDist(qBody, cBody);
+        const maxLen = Math.max(qBody.length, cBody.length, 1);
+        const sim = 1 - dist / maxLen;
+        score += sim * 5;
+        return { cmd, dist, sim, score };
+    });
+    return scored
+        .filter((x) => x.score >= 2.6 || x.dist <= 3)
+        .sort((a, b) => b.score - a.score || a.dist - b.dist)
+        .slice(0, 3)
+        .map((x) => x.cmd);
+}
+const trimmedForCmd = text.replace(/^\s+/, "");
                 if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
                     const senderJid = msg.key?.participantPn || msg.key?.participant || msg.participant || "";
                     const senderNum = String(senderJid).split("@")[0].split(":")[0].replace(/\D/g, "");
                     const mentionLine = senderNum ? `@${senderNum}\n` : "";
+                    const suggestions = __suggestCommands(trimmedForCmd);
+                    const suggestionText = suggestions.length > 0
+                        ? suggestions.map((c) => `• ${c}`).join("\n") + `\n\n📋 *සියලුම Commands:* /menu`
+                        : `📋 *සියලුම Commands බලන්න:* /menu`;
                     await sock.sendMessage(
                         chatId,
                         {
-                            text: `${mentionLine}ඔයා type කරපු command එකනම් වැරදියි බලන්න මේ menu එකෙ ඔයා හොයන command එක තියද කියල☺️❤️\n\n${MENU_MESSAGE}`,
+                            text: `${mentionLine}ඔයා type කරපු command එකනම් අපි ලඟ නැ ළමයෝ ඔයා අදහස් කරපු command එක මේකද බලන්න  😊❤️\n\n${suggestionText}`,
                             mentions: senderJid ? [senderJid] : []
                         },
                         { quoted: msg }
