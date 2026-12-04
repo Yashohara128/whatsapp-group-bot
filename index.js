@@ -1926,7 +1926,17 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                     }
                     continue;
                 }
-                if (!TARGET_GROUP_IDS.includes(chatId)) continue;
+                const __runtimeGroups = (() => {
+    try {
+        const fp = "/home/ubuntu/whatsapp-baileys-bot/active_groups.json";
+        if (fs.existsSync(fp)) {
+            const j = JSON.parse(fs.readFileSync(fp, "utf8"));
+            if (Array.isArray(j.groups)) return j.groups;
+        }
+    } catch (_) {}
+    return [];
+})();
+if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) continue;
 
                 const text = extractMessageText(msg).trim();
                 const replyText = async (body) => {
