@@ -683,13 +683,7 @@ Interviews අවසන් වීමෙන් පසු ඉදිරි පි�
 🎓🌟 *WISH YOU ALL THE BEST FOR YOUR SELECTION RESULTS!* 🌟🎓
 
 🎓 *IFSLS STUDENT ADMIN COMMUNITY*`,
-    "/onlinecertificate": "📜 *Online A/L & O/L Exam Certificates ගෙදරටම ගෙන්වා ගන්නා ආකාරය:*\n\n" +
-                          "සහතිකය Online මඟින් අයදුම් කර ගෙදරටම ගෙන්වා ගැනීමට පහත පියවර අනුගමනය කරන්න:\n" +
-                          "1️⃣ Department of Examinations නිල වෙබ් අඩවියට පිවිසෙන්න: https://doenets.lk\n" +
-                          "2️⃣ එහි ඇති 'Online Certificate Application' හරහා Apply කරන්න.\n" +
-                          "3️⃣ ගාස්තුව Online හෝ තැපැල් කාර්යාලය හරහා ගෙවා දින කිහිපයකින් Post එකෙන් සහතිකය ගෙදරටම ගෙන්වා ගන්න.\n\n" +
-                          "🎥 *වීඩියෝ මාර්ගෝපදේශය (Video Guide):*\n" +
-                          "🔗 https://www.facebook.com/share/v/1JxcGvZMoQ/",
+    "/onlinecertificate": "📜 *ONLINE CERTIFICATE APPLICATION GUIDE*\n_G.C.E. (O/L & A/L) Exam Certificates & Online Birth Certificate_\n\n━━━━━━━━━━━━━━━━━━━━━━\n🎓 *1. G.C.E. O/L & A/L Exam Certificates (Online)*\nශ්‍රී ලංකා විභාග දෙපාර්තමේන්තුව හරහා විභාග සහතික Online මඟින් ඉල්ලුම් කිරීම:\n\n• *Official Portal:* https://doenets.lk\n• *Process:* Portal එකට පිවිස *Online Certificate Application* වෙත ගොස් අයදුම්පත සම්පූර්ණ කරන්න.\n• *Payment & Delivery:* Online හෝ තැපැල් කාර්යාලය මඟින් ගාස්තු ගෙවීමෙන් පසු තැපෑලෙන් (Post) සහතිකය ලබාගත හැක.\n• *Video Walkthrough:* https://www.facebook.com/share/v/1JxcGvZMoQ/\n\n━━━━━━━━━━━━━━━━━━━━━━\n👶 *2. Online Birth Certificate — උප්පැන්න සහතිකය (RGD e-BMD)*\nරෙජිස්ට්‍රාර් ජනරාල් දෙපාර්තමේන්තුවේ e-BMD සේවාව හරහා සහතික පිටපතක් ලබාගැනීම:\n\n• *Official Portal:* https://online.ebmd.rgd.gov.lk\n• *Step 01:* Portal එකට පිවිස අදාළ උප්පැන්න සහතික විස්තර ඇතුළත් කර Application එක Submit කරන්න.\n• *Step 02:* දින 2ක් ඇතුළත Email / SMS මඟින් ලැබෙන Payment Link එකෙන් Online ගෙවීම (Visa / MasterCard) සිදු කරන්න.\n• *Step 03:* තැපෑලෙන් (Speed / Registered Post) හෝ අදාළ ප්‍රාදේශීය ලේකම් කාර්යාලයෙන් සහතිකය ලබාගන්න (සාමාන්‍යයෙන් වැඩ කරන දින 5ක් පමණ ගතවේ).\n\n━━━━━━━━━━━━━━━━━━━━━━\n_⚠️ කරුණාකර සියලුම විස්තර (NIC, Index No / Registration Details) නිවැරදිව ඇතුළත් කරන්න. Official portals පමණක් භාවිතා කරන්න._",
     "/coursechange": "📝 *Course Change Letter Structure:*\n\n" +
                      "ඔබට Course එකක් හෝ Campus එකක් වෙනස් කරගැනීමට අවශ්‍ය නම් අමාත්‍යාංශයට යොමු කළ යුතු Letter එකේ Format එක මෙන්න (සිංහල letter එක edit කිරිම සදහා PC එකක් භාවිතා කරන්න සියලුම letters word document format එකෙන් ලබා දී ඇත):\n\n" +
                      "🔗 English Letter Format: https://docs.google.com/document/d/10vvIaWHQY_JpzJu80Uc0UjOT0uGaeWy1/edit?usp=sharing&ouid=113936433707512643329&rtpof=true&sd=true\n\n" +
