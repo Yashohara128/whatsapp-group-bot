@@ -252,6 +252,11 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
         return false;
     }
 
+    const trimmedCmd = String(text || "").trim();
+    if (trimmedCmd.startsWith("/")) {
+        return false;
+    }
+
     // 0. Forwarded messages & vCard (Contact share) blocker
     if (isForwardedOrVCardMessage(msg)) {
         await tryDeleteMessage(sock, groupId, msg);
