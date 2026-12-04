@@ -1182,6 +1182,7 @@ function startWelcomeBatchScheduler(sock) {
 }
 
                 if (connection === "open") {
+            if (typeof __saveActiveGroupsCache === "function") __saveActiveGroupsCache(sock);
             console.log("✅ Connected to WhatsApp via Baileys! Guides loaded:", {
                 en: englishGuide.length > 0,
                 si: sinhalaGuide.length > 0
@@ -1545,6 +1546,7 @@ function startWelcomeBatchScheduler(sock) {
                 if (!msg.message || msg.key.fromMe) continue;
 
                 const chatId = msg.key.remoteJid;
+                if (typeof __recordActiveGroupId === "function") __recordActiveGroupId(chatId);
                 if (!chatId) continue;
                 if (!chatId.endsWith("@g.us")) {
                     const now = Date.now();
