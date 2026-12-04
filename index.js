@@ -216,6 +216,11 @@ async function resolveWelcomeIdentity(sock, u, targetJid) {
 }
 
 async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
+    sock = global.__welcomeSock || sock;
+    const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
+    if (!sock || !sock.user || (typeof wsState === "number" && wsState !== 1)) {
+        return;
+    }
     for (const u of list) {
         if (checkBlacklistFn && checkBlacklistFn(u.jid)) continue;
         const targetJid = u && u.jid ? String(u.jid) : (u && u.digits ? String(u.digits) + "@lid" : null);
