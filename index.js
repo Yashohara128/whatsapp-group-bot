@@ -1934,6 +1934,31 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                     await replyText("🇬🇧 *Download the IFSLS 2026/27 English Guide PDF from the link below:*\n\nhttps://drive.google.com/file/d/15eUJyKdYOcgeczEtkKXtwDucswSnJAUs/view?usp=sharing");
                     continue;
                 }
+                if (firstWord === "/search") {
+                    const queryRaw = text.replace(/^\s*\/search\b/i, "").trim().toLowerCase();
+                    if (!queryRaw) {
+                        await replyText("🔎 *Command Search:*\nභාවිතා කරන ආකාරය: `/search birth` හෝ `/search stipend` හෝ `/search sliit`");
+                        continue;
+                    }
+                    const combinedMap = {
+                        ...(typeof ifslsAnswers === "object" && ifslsAnswers ? ifslsAnswers : {}),
+                        ...(typeof campusAnswers === "object" && campusAnswers ? campusAnswers : {})
+                    };
+                    const matches = Object.entries(combinedMap)
+                        .filter(([cmd, ans]) => {
+                            const cLower = String(cmd || "").toLowerCase();
+                            const aLower = String(ans || "").toLowerCase();
+                            return cLower.includes(queryRaw) || aLower.includes(queryRaw);
+                        })
+                        .map(([cmd]) => cmd)
+                        .slice(0, 8);
+                    if (matches.length > 0) {
+                        await replyText(`🔎 *"${queryRaw}" සඳහා ගැලපෙන Commands:*\n\n${matches.map((c) => `• ${c}`).join("\n")}`);
+                    } else {
+                        await replyText(`ඔයා හොයපු *"${queryRaw}"* ගැන command එකක් හමු වුණේ නැහැ ළමයෝ 😊❤️\nසියලුම commands බලන්න: /menu`);
+                    }
+                    continue;
+                }
 
                 if (firstWord === "/deadline") {
                     const deadlineDate = new Date("2026-09-27T23:59:59").getTime();
@@ -2018,24 +2043,26 @@ function __suggestCommands(rawCmd) {
     const allCmds = Array.from(new Set([
         ...Object.keys(typeof ifslsAnswers === "object" && ifslsAnswers ? ifslsAnswers : {}),
         ...Object.keys(typeof campusAnswers === "object" && campusAnswers ? campusAnswers : {}),
-        "/menu", "/help", "/guidepdf-si", "/guidepdf-ta", "/guidepdf-en",
+        "/menu", "/help", "/search", "/guidepdf-si", "/guidepdf-ta", "/guidepdf-en",
         "/deadline", "/status", "/ai", "/listgroups", "/dupcheck"
     ]));
     const qBody = q.slice(1);
     const scored = allCmds.map((cmd) => {
         const cBody = cmd.slice(1);
-        let score = 0;
-        if (cBody.startsWith(qBody) || qBody.startsWith(cBody)) score += 6;
-        else if (cBody.includes(qBody) || qBody.includes(cBody)) score += 4;
         const dist = __levenshteinDist(qBody, cBody);
         const maxLen = Math.max(qBody.length, cBody.length, 1);
         const sim = 1 - dist / maxLen;
-        score += sim * 5;
-        return { cmd, dist, sim, score };
+        let score = sim * 5;
+        const prefixOrSub = cBody.startsWith(qBody) || qBody.startsWith(cBody) || cBody.includes(qBody) || (qBody.length >= 4 && qBody.includes(cBody));
+        if (cBody.startsWith(qBody) || (qBody.length >= 4 && qBody.startsWith(cBody))) score += 5.5;
+        else if (prefixOrSub) score += 3.5;
+        const maxAllowedDist = qBody.length <= 3 ? 1 : (qBody.length <= 6 ? 2 : 3);
+        const valid = prefixOrSub || (dist <= maxAllowedDist && sim >= 0.45);
+        return { cmd, dist, sim, score, valid };
     });
     return scored
-        .filter((x) => x.score >= 2.6 || x.dist <= 3)
-        .sort((a, b) => b.score - a.score || a.dist - b.dist)
+        .filter((x) => x.valid && x.score >= 3.2)
+        .sort((a, b) => b.score - a.score || a.dist - b.dist || a.cmd.length - b.cmd.length)
         .slice(0, 3)
         .map((x) => x.cmd);
 }
