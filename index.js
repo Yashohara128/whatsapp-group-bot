@@ -1181,6 +1181,39 @@ function startWelcomeBatchScheduler(sock) {
     global.startWelcomeBatchScheduler(sock);
 }
 
+function __recordActiveGroupId(groupId) {
+    try {
+        const gid = String(groupId || "").trim();
+        if (!gid.endsWith("@g.us")) return;
+        const filePath = "/home/ubuntu/whatsapp-baileys-bot/active_groups.json";
+        let existing = [];
+        if (fs.existsSync(filePath)) {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+                if (Array.isArray(parsed.groups)) existing = parsed.groups;
+            } catch (_) {}
+        }
+        const merged = Array.from(new Set([...existing, gid])).filter((x) => String(x).endsWith("@g.us"));
+        fs.writeFileSync(filePath, JSON.stringify({ updatedAt: Date.now(), groups: merged }, null, 2), "utf8");
+    } catch (_) {}
+}
+
+function __saveActiveGroupsCache(sock) {
+    try {
+        if (!sock || typeof sock.groupFetchAllParticipating !== "function") return;
+        sock.groupFetchAllParticipating().then((groups) => {
+            if (!groups || typeof groups !== "object") return;
+            const ids = Object.keys(groups).filter((id) => String(id).endsWith("@g.us"));
+            if (ids.length > 0) {
+                fs.writeFileSync(
+                    "/home/ubuntu/whatsapp-baileys-bot/active_groups.json",
+                    JSON.stringify({ updatedAt: Date.now(), groups: ids }, null, 2),
+                    "utf8"
+                );
+            }
+        }).catch(() => {});
+    } catch (_) {}
+}
                 if (connection === "open") {
             if (typeof __saveActiveGroupsCache === "function") __saveActiveGroupsCache(sock);
             console.log("✅ Connected to WhatsApp via Baileys! Guides loaded:", {
