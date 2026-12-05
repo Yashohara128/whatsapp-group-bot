@@ -113,6 +113,8 @@ function buildWelcomeForUser(displayLabel, useAtPrefix = true) {
         "📌 */stipend* - ශිෂ්‍යාධාර දීමනා පිළිබඳව.\n" +
         "📌 */conditions* - Degree හදාරන කාලය තුලදි පිලිපැදිය යුතු නීති.\n" +
         "📌 */applycenters* - Apply කීරිමේ මධ්‍යස්ථාන පිළිබඳ විස්තර.\n" +
+"💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n" +
+"🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n" +
         "📌 */applysteps* - අයදුම් කිරීමේ පියවර.\n" +
         "📌 */afterapplysteps* - අයදුම් කිරීමෙන් පසු පියවර.\n" +
         "📌 */ministrycontact* - Ministry Department එක contact කර ගැනීම සදහා\n\n" +
