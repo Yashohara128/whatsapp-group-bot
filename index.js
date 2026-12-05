@@ -702,82 +702,7 @@ Interviews අවසන් වීමෙන් පසු ඉදිරි පි�
                   "ඔබ රජයේ විශ්වවිද්‍යාලයකට (UGC) තේරීපත්වී, පසුව IFSLS ණය යෝජනා ක්‍රමය යටතේ වෙනත් කැම්පස් එකකට යාමට අපේක්ෂා කරන්නේ නම්, UGC ලියාපදිංචිය නිල වශයෙන් අවලංගු කර (Cancel කර) පාසල් අස්වීමේ සහතිකය (School Leaving Certificate) ලබාගත යුතුය.\n\n" +
                   "📁 *අදාළ Official Document Form එක මෙතනින් ඩවුන්ලෝඩ් කරගන්න:*\n" +
                   "🔗 https://drive.google.com/file/d/113EmLqJJeRiPHdwp4XNJKZhlBIxsb1uR/view?usp=sharing",
-    "/laptopguide": "💻 *Undergraduate Laptop Buying Guide 2026*\n\n" +
-                    "හැමෝම මේ දවස් වල campus apply කරන ගමන් නේ. ඉතින් ගොඩක් අයට එන ප්‍රශ්නයක් තමා කොහොමද අපි අපේ ඉස්සරහට degree එකට ගැලපෙන laptop model එකක් එහෙම නැත්නම් PC එකක් select කරගන්නේ කියල. \n\n" +
-                    "ඉතින් undergraduate level එකේ ඉන්න ඔයාලට ඉස්සරහටම කියන්න ඕන studio එකක් කරන ගානට යන performance ඕන devices මේ කාලෙට අවශ්‍ය නැ කියන එක. මොකද ඔයාලා invest කරල buy කරන්නෙ නෑ නේද තාම? හැමෝම තියනවා නේ ආර්ථික පැත්තෙන් අඩුපාඩුකම්. ඉතින් normally day to day campus වැඩ ටික කරගන්න model එකක් select කරගන්න විදිහ අපි බලමු. මමත් undergraduate level එකේ ඉන්න නිසා මගේ personal experience එක, knowledge එක මම share කරගන්නවා ඔයාලත් එක්ක 😊💗\n\n" +
-                    "📌 *Question 01*\n" +
-                    "මම යන්න ඕන Brand new ද used condition laptop එකකටද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "ඒක සම්පූර්ණයෙන්ම තීරණය වෙන්නේ ඔයාගේ budget එක මත. හිතන්න ඔයාගේ අතේ මේ වෙලාවේ තියෙන්නේ රුපියල් 80,000ක් වගේ. ඉතින් එතනින් එහාට ඔයාට සල්ලි නැහැ. හැමෝම දන්නවා 80කට brand new එකකට යන්න අමාරුයි කියලා. ඉතින් 80ට ගැලපෙන හොඳම conditions තියෙන used model එකකට ඔයාට යන්න වෙනවා.\n\n" +
-                    "📌 *Question 02*\n" +
-                    "Used model එකක් purchase කරනකොට බලන්න ඕන දේවල් මොනවද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "මේක හොඳ ප්‍රශ්නයක්! ඉහේ කෙස් ගානට laptop sell කරන shops තියෙනවා දැන් ලංකාවේ. ඒ අස්සේ බාල කුණු ගොඩවල් විකුණන shops තියෙනවා customer ගොනාට විකුණලා. ඉතින් ඔයාලා purchase කරන second hand device එක ගන්න කලින් එතනින් අහලා දැනගන්න ඒ device එක Refurbished laptop එකක් ද කියලා. කොයි වෙලාවකවත් refurbished model එකකට යන්න එපා! මොකද hardware parts ගොඩක් දුරට original parts නෙවේ. ඉතින් ඔයාලා long term 4 Year + use කරන්න බලාපොරොත්තු වෙන නිසා 'A+ Grade' කියල models තියෙනවා, ඒ model එකකට යන්න.\n\n" +
-                    "📌 *Question 03*\n" +
-                    "හරි A+ grade එකක් තෝරගත්තා, කොහොමද අපි ඒක check කරගන්නේ හරියට shop එකේදි?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "ඔයා කලින් Model එක select කරගෙන යනවනං shop එකෙන් ඒ model එක ඔයාට පෙන්නයි. මේ වැඩේට පැයක් 2ක් වගේ යයි. මතක ඇතුව ඔයා යනකොට pen එකකට හොඳ high quality video clip එකක් download කරගෙන දාලා අරගෙන යන්න.\n\n" +
-                    "1️⃣ **Physical Condition:** laptop එක අතට දුන්නහම physical conditions check කරන්න. කොන් තැලිලා සිරිලා තියෙනවනම් purchase කරන්න එපා 👋\n" +
-                    "2️⃣ **Ports Check:** pen drive එක USB ports වලට plug කර බලන්න. issue එකක් නැතුව pen එක වැඩනම් USB OK ✅ අනිත් ports ටිකත් check කරගන්න.\n" +
-                    "3️⃣ **Display, Sound & Battery:** pen drive එකේ video එක play කරන්න. brightness full වැඩි කරලා, charge එකේ තියෙනවනං unplug කරන්න. speakers volume එක 75%ක් දාලා sounds check කරන්න. display එකේ burn marks එහෙම තියෙනවද බලාගන්න. විනාඩි 10ක් විතර video එක play කරන්න.\n" +
-                    "4️⃣ **WiFi Connection:** shop එකෙන් wifi connect කරලා connections stable ද බලන්න.\n\n" +
-                    "📌 *Question 04*\n" +
-                    "Warranty Period එක කොහොමද Decide කරන්නෙ?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "Usually warranty period එක used වලට මාස 3 - 6ක් ලැබෙනවා. සති ගණන් වල Checking warranty විතරක් කියන තැන් වලින් laptop ගන්න එපා ❌\n\n" +
-                    "📌 *Question 05*\n" +
-                    "ඔය ඔක්කොම හරි කියමු, performance කොහොමද select කරගන්න ඕන?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "දැන් තමා හොඳම ප්‍රශ්නේ! Degree එක එක්ක බලමු අඩුම තියෙන්න ඕන specs ටික:\n\n" +
-                    "📝 **IT Degree එකකට (Minimum Specs):**\n" +
-                    "• **CPU:** Core i5 8th gen UP (eg: 8600U / 8300H - H නම් high performance, U නම් battery life එකට හොඳයි)\n" +
-                    "• **RAM:** 16GB Must or Upper\n" +
-                    "• **Storage:** 512GB - 2TB SSD (M.2 හෝ NVMe support වෙන්න ඕන)\n" +
-                    "• **OS:** Windows 11 64-bit\n" +
-                    "• **GRAPHIC CARD:** INTEL UHD ඇති සාමාන්‍ය IT Degree එකකටනම් Multimedia වගේ Special Degree එකක්නම් Minimum RTX 2050 වගේ card එකකට යන්න (Equal to GTX 1060) \n\n" +
-                    "📝 **Engineering / Management / Art (IT නොවන ඕනම Degree එකකට):**\n" +
-                    "• **CPU:** Core i5 8th gen UP\n" +
-                    "• **RAM:** 8GB\n" +
-                    "• **Storage:** 256GB - 1TB SSD (M.2 NVMe)\n\n" +
-                    "📌 *Question 06*\n" +
-                    "මට brand new laptop එකකට යන්න ඕන, budget එක 2Lakh වගේ තියෙනවා. මම මොකද කරන්නේ?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "ප්‍රශ්නයක් නැහැ! ඔයා මොන degree එක කරත් brand new ඒ ගානට යනවනං minimum i5 12th gen / 13th gen වගේ performance තියෙන laptop එකකට යන්න 😊👋\n\n" +
-                    "📌 *Question 07*\n" +
-                    "ඔය ඔක්කොම කිව්වේ intel වලටනෙ, AMD Ryzen යනවනං කොහොමද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "Ryzen වගේ යනවනං Ryzen 5 5000 series එකක් වගේ බලන්න minimum brand new ගන්නකොට.\n\n" +
-                    "📌 *Question 08*\n" +
-                    "එතකොට MacBook එකකට යන්න එපාද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "සල්ලි තියෙනවනම් අවුලක් නැහැ 😂 යන්න අනේ! හැබැයි issues තියෙනවා. ඔයා IT කරන කෙනෙක් නම් ගොඩක් virtual machines වගේ run කරන්න වෙනවා. එතකොට පොඩි පොඩි issues එනවා, dual booting කරන්න අමාරුයි. තව ගොඩක් අය crack software use කරන්නේ (ලංකාවේ කවුද genuine software පාවිච්චි කරන්නේ 😂🤭). Apple වල security එකත් එක්ක crack software වල ප්‍රශ්න ඇති වෙනවා ☹️. හොඳම දේ undergraduate වශයෙන් risk එකක් නොගෙන Windows වලට යන්න 😊✅\n\n" +
-                    "📌 *Question 09*\n" +
-                    "අපිට used and brand new යනවනං හොඳ laptop models මොනවද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "Brand එක මත depend වෙන්න එපා කොයි වෙලාවකවත්. හැම brand එකකම මොක්ක හරි issue එකක් තියෙනවා.\n\n" +
-                    "🔴 **Recommended Used Models :**\n" +
-                    "• Dell Vostro / Latitude\n" +
-                    "• Acer Aspire\n" +
-                    "• HP EliteBook\n" +
-                    "• Lenovo ThinkPad T Series & Yoga Series \n\n" +
-                    "🔴 **Brand New Budget Friendly:**\n" +
-                    "• Asus ExpertBook / VivoBook\n" +
-                    "• HP Pavilion / Notebooks\n" +
-                    "• Acer Aspire 5 or upper\n" +
-                    "• Lenovo ThinkBook / IdeaPad\n\n" +
-                    "🔴 **Gaming Series:**\n" +
-                    "• HP Victus\n" +
-                    "• Asus TUF\n" +
-                    "• MSI Cyber\n" +
-                    "• Lenovo Legion\n" +
-                    "• Lenovo LOQ",
-    "/boarding": "🏠 *Boarding Places & Accommodation (නවාතැන් පහසුකම් හොයාගන්නා හැටි):*\n\n" +
-                 "ඔබගේ කැම්පස් එක අසලින් බෝඩිමක් / ඇනෙක්ස් එකක් හොයාගැනීමට පහත වෙබ් අඩවි සහ Video භාවිතා කරන්න:\n\n" +
-                 "🎥 *බෝඩිම් සෙවීමේ උපදෙස් වීඩියෝව (Video Guide):*\n" +
-                 "🔗 https://www.facebook.com/share/v/18ZG8KkSgf/\n\n" +
-                 "🌐 *හොඳම Boarding Web Platforms:*\n" +
-                 "• *Ikman.lk (Property Section):* https://lk.ikman.lk/en/ads/property/rooms-annexes\n" +
-                 "• *Lankapropertyweb:* https://www.lankapropertyweb.com",
+    "/laptopguide": "💻 *LAPTOP GUIDE*\n\nකැම්පස් වැඩ වලට හරියන laptop එකක් තෝරගන්න පහළ options 3න් කැමති එක ගහන්න 👇\n\n1️⃣ */laptopguide recommend*\n• Budget (LKR), Degree/Field සහ Usage (Programming, Networking, Cybersecurity, Gaming, Video Editing, General Studies) අනුව Brand-New & Used recommendations\n• Specs, Performance, Battery, Upgradeability & Mac vs Windows comparison\n\n2️⃣ */laptopguide compare*\n• Laptop models 2ක් හෝ වැඩි ගණනක් සංසන්දනය\n• CPU, GPU, RAM, SSD, Display, Battery, Build, Software/VM compatibility & Value-for-money\n\n3️⃣ */laptopguide buyingguide*\n• Brand-New vs Used advice & MacBook guide\n• Used inspection checklist (Battery/SSD health, Screen/Keyboard/Ports/Hinges, BIOS lock, Warranty)\n• Intel/AMD generations, Scams & ගන්න එපා දේවල්\n\n💡 *උදාහරණ:*\n• `/laptopguide recommend`\n• `/laptopguide compare Dell Latitude 5420 vs Lenovo ThinkPad T14`\n• `/laptopguide buyingguide`",
     "/jobs": "💼 *Internships & Job Opportunities (අධ්‍යාපනය අතරතුර රැකියා තොරතුරු):*\n\n" +
              "Degree එක කරන අතරතුර හෝ අවසානයේ Internships / Jobs හොයාගන්න පුළුවන් Groups පහතින් ලබාගත හැක:\n\n" +
              "🌐 *Top Job Portals:*\n" +
@@ -1060,6 +985,126 @@ function extractMessageText(msg) {
     if (type === "imageMessage") return m.imageMessage?.caption || "";
     if (type === "videoMessage") return m.videoMessage?.caption || "";
     return "";
+}
+
+
+// --- Laptop Guide Sub-Commands (/laptopguide recommend | compare | buyingguide) ---
+const LAPTOP_BUYING_GUIDE_TEXT = "📘 *LAPTOP BUYING GUIDE*\n\nකඩේට ගිහින් හදිස්සියේ වැරදි එකක් අරන් පස්සේ දුක් නොවෙන්න මේ ටික හොඳට බලන්න 👇\n\n*1️⃣ Brand-New vs Used:*\n• *Used Business Laptops* (Latitude, ThinkPad, EliteBook වගේ corporate series): Build quality හොඳයි, RAM/SSD upgrade කරන්න පුළුවන්, budget එකට හොඳ value එකක් තියෙනවා. Battery wear සහ කෙටි warranty ගැන අවධානයෙන් ඉන්න.\n• *Brand-New Laptops:* Official warranty සහ අලුත් generation efficiency ලැබෙනවා. Entry-level slow/low-spec models වලට නොරැවටී තමන්ගේ වැඩේට ගැලපෙන spec එකක් ගන්න.\n\n*2️⃣ Used Laptop Inspection Checklist:*\n• *Battery & SSD Health:* Windows වල `powercfg /batteryreport` සහ `CrystalDiskInfo` (හෝ Mac වල Cycle Count / Capacity / Drive health) බලන්න. Fan noise සහ heat load එකත් check කරන්න.\n• *Display, Keyboard, Ports & Hinges:* Screen (dead pixels, white spots, flickers), හැම keyboard key එකක්ම, touchpad, USB/Type-C/HDMI/audio/Wi-Fi/cam/mic, සහ hinges/body cracks බලන්න.\n• *BIOS Lock & Warranty:* BIOS password / Computrace (`Activated` නම් avoid කරන්න), Mac වල iCloud sign-out & MDM lock check කරන්න. Original charger එකත් එක්ක ලිඛිත checking/hardware warranty ගන්න.\n\n*3️⃣ Intel / AMD Processors & MacBook Guide:*\n• පරණ generation i7 නමට වඩා, අලුත් generation i5 / Ryzen 5 (IT/Engineering වලට 16GB RAM + NVMe SSD) ගොඩක් practical.\n• *MacBook:* Apple Silicon (M1 / M2 / M3 / M4) models වලට යන්න; පරණ 2017–2019 Intel MacBooks avoid කරන්න. RAM/SSD upgrade කරන්න බැරි නිසා 16GB+ ගන්න එක safer; ඔයාගේ degree එකේ Windows-only CAD/engineering tools තියෙනවද කියලත් බලන්න.\n\n*4️⃣ Scams & ගන්න එපා දේවල්:*\n• 4GB RAM, HDD-only, locked BIOS/MDM/iCloud units, warranty bill නැති risky deals, හෝ 'A+/new' කියලා බොරුවට push කරන unverified units ගන්න එපා.";
+
+function buildLaptopGuidePrompt(mode, userArgs) {
+  const rules = [
+    "You are a helpful, practical Sri Lankan university laptop buying advisor.",
+    "Write in clear, friendly Sinhala (keep standard technical terms like RAM, SSD, GPU, BIOS, MDM, LKR clear).",
+    "Strict rules:",
+    "- Always use LKR for any currency/prices.",
+    "- Clearly distinguish between Brand-New and Used laptops.",
+    "- NEVER invent prices, specs, availability, or warranty terms.",
+    "- Include source links and last-updated dates whenever stating market prices or specs; if live lookup/verification is unavailable or unverified, explicitly state that rather than guessing."
+  ].join("\n");
+
+  if (mode === "recommend") {
+    return [
+      rules,
+      "Mode: AI Laptop Recommendation",
+      "User input: " + (userArgs || "(none provided)"),
+      "Ask for any missing details among: Budget (LKR), Study Field / Degree, and Intended Usage (Programming, Networking, Cybersecurity, Gaming, Video Editing, General Studies), while still providing structured initial advice.",
+      "Cover: suitable Brand-New and Used laptops, specs/performance/battery/upgradeability comparison, MacBook vs Windows when relevant, advantages/disadvantages, and clear buying recommendations."
+    ].join("\n");
+  }
+
+  if (mode === "compare") {
+    return [
+      rules,
+      "Mode: Laptop Comparison",
+      "User input: " + (userArgs || "(none provided)"),
+      "If fewer than 2 models are given, ask which models to compare and explain what will be compared.",
+      "Cover: CPU, GPU, RAM, SSD, display, battery, and build quality; real-world performance; Brand-New vs Used LKR market prices; best value-for-money option; and university software & virtualization tools compatibility."
+    ].join("\n");
+  }
+
+  return rules;
+}
+
+async function tryHandleLaptopGuideSubcommand(sock, remoteJid, rawText, keyMsg) {
+  const trimmed = (rawText || "").trim();
+  const m = trimmed.match(/^\/laptopguide(?:\s+(recommend|compare|buyingguide))?(?:\s+([\s\S]*))?$/i);
+  if (!m) return false;
+
+  const sub = (m[1] || "").toLowerCase();
+  const args = (m[2] || "").trim();
+
+  if (!sub) return false;
+
+  if (sub === "buyingguide") {
+    await sock.sendMessage(remoteJid, { text: LAPTOP_BUYING_GUIDE_TEXT }, { quoted: keyMsg });
+    return true;
+  }
+
+  if (sub === "recommend") {
+    if (!args) {
+      await sock.sendMessage(remoteJid, {
+        text: [
+          "🎯 *AI LAPTOP RECOMMENDATION*",
+          "",
+          "මට මේ විස්තර ටික එවන්න 👇",
+          "1. *Budget (LKR):* (උදා: 140,000 LKR හෝ 220,000 LKR)",
+          "2. *Study Field / Degree:* (IT/CS, Engineering, Business, Arts, etc.)",
+          "3. *Usage:* (Programming, Networking, Cybersecurity, Gaming, Video Editing, General Studies)",
+          "",
+          "උදා: `/laptopguide recommend 150000 LKR, IT degree, Programming & VMs, Used or Brand-New`"
+        ].join("\n")
+      }, { quoted: keyMsg });
+      return true;
+    }
+
+    try {
+      const aiReply = await askGroqAssistant(buildLaptopGuidePrompt("recommend", args));
+      if (aiReply && String(aiReply).trim()) {
+        await sock.sendMessage(remoteJid, { text: String(aiReply).trim() }, { quoted: keyMsg });
+        return true;
+      }
+    } catch (err) {
+      console.error("[laptopguide recommend error]:", err?.message || err);
+    }
+
+    await sock.sendMessage(remoteJid, {
+      text: "⚠️ Recommendation generate කරද්දී තාවකාලික ගැටලුවක් ආවා. කරුණාකර /laptopguide buyingguide බලන්න හෝ ටික වෙලාවකින් නැවත උත්සාහ කරන්න."
+    }, { quoted: keyMsg });
+    return true;
+  }
+
+  if (sub === "compare") {
+    if (!args) {
+      await sock.sendMessage(remoteJid, {
+        text: [
+          "⚖️ *LAPTOP COMPARISON*",
+          "",
+          "Compare කරන්න ඕන laptop models 2ක් හෝ වැඩි ගණනක් එවන්න 👇",
+          "• බලන්නේ: CPU, GPU, RAM, SSD, Display, Battery, Build quality, Real-world performance, Brand-New vs Used LKR prices, Best value-for-money & University software / VM compatibility.",
+          "",
+          "උදා: `/laptopguide compare Dell Latitude 5420 vs Lenovo ThinkPad T14 Gen 2 vs MacBook Air M1`"
+        ].join("\n")
+      }, { quoted: keyMsg });
+      return true;
+    }
+
+    try {
+      const aiReply = await askGroqAssistant(buildLaptopGuidePrompt("compare", args));
+      if (aiReply && String(aiReply).trim()) {
+        await sock.sendMessage(remoteJid, { text: String(aiReply).trim() }, { quoted: keyMsg });
+        return true;
+      }
+    } catch (err) {
+      console.error("[laptopguide compare error]:", err?.message || err);
+    }
+
+    await sock.sendMessage(remoteJid, {
+      text: "⚠️ Comparison generate කරද්දී තාවකාලික ගැටලුවක් ආවා. කරුණාකර /laptopguide buyingguide බලන්න හෝ ටික වෙලාවකින් නැවත උත්සාහ කරන්න."
+    }, { quoted: keyMsg });
+    return true;
+  }
+
+  return false;
 }
 
 async function askGroqAssistant(query) {
@@ -1962,6 +2007,7 @@ if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) con
                     continue;
                 }
 
+                if (await tryHandleLaptopGuideSubcommand(sock, chatId, text, msg)) continue;
                 if (ifslsAnswers[firstWord]) {
                     await replyText(ifslsAnswers[firstWord]);
                     continue;
