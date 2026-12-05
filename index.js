@@ -965,7 +965,8 @@ const MENU_MESSAGE =
     `📌 */coursechange* - Course Change Letter Format\n` +
     `📌 */affidavit* - දිවුරුම් ප්‍රකාශයක් ලබා ගැනීම සදහා\n` +
     `📌 */ugccancel* - UGC Registration Cancel කරන ආකාරය\n` +
-    `📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n` +
+    `💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n` +
+    `🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n` +
     `📌 */jobs* - Internships සහ Jobs විස්තර \n` +
     `📌 */boarding* - බෝඩිම් සොයාගන්නා ආකාරය / Accommodation Web & Video\n\n` +
     `*📄 මාර්ගෝපදේශක PDF (භාෂා 3):*\n` +
