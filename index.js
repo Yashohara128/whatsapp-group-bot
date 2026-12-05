@@ -119,7 +119,7 @@ function buildWelcomeForUser(displayLabel, useAtPrefix = true) {
         "📌 */afterapplysteps* - අයදුම් කිරීමෙන් පසු පියවර.\n" +
         "📌 */ministrycontact* - Ministry Department එක contact කර ගැනීම සදහා\n\n" +
         "📌 */ugccancel* - UGC Registration Cancel කිරීම සදහා\n" +
-        "📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n" +
+        "💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n" +
         "📌 */jobs* - Internships සහ Jobs විස්තර\n" + +
         "📌 */boarding* - බෝඩිම් / Accommodation Web & Video\n\n" +
         "📄 *Guide Books (භාෂා 3):*\n" +
