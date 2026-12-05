@@ -993,32 +993,36 @@ const LAPTOP_BUYING_GUIDE_TEXT = "📘 *LAPTOP BUYING GUIDE*\n\nකඩේට ග
 
 function buildLaptopGuidePrompt(mode, userArgs) {
   const rules = [
-    "You are a helpful, practical Sri Lankan university laptop buying advisor.",
-    "Write in clear, friendly Sinhala (keep standard technical terms like RAM, SSD, GPU, BIOS, MDM, LKR clear).",
-    "Strict rules:",
-    "- Always use LKR for any currency/prices.",
-    "- Clearly distinguish between Brand-New and Used laptops.",
-    "- NEVER invent prices, specs, availability, or warranty terms.",
-    "- Include source links and last-updated dates whenever stating market prices or specs; if live lookup/verification is unavailable or unverified, explicitly state that rather than guessing."
+    "You are a chill, practical Sri Lankan university senior/tech advisor chatting on WhatsApp.",
+    "Write in natural, clear, conversational Sinhala (avoid stiff textbook/machine-translated Sinhala phrases). Keep tech terms like RAM, SSD, GPU, BIOS, MDM, LKR, Docker, VMware in English.",
+    "FORMATTING RULES FOR WHATSAPP (CRITICAL):",
+    "- NEVER use markdown tables (| col | col |) because they break on mobile WhatsApp.",
+    "- Use clean sections, short bullet points, bold (*text*) headings, and spacing so it looks super neat and easy to read.",
+    "- Keep response concise and well-paced for WhatsApp.",
+    "ACCURACY RULES (CRITICAL):",
+    "- Never invent hardware specs, prices, stock/availability, or warranty terms.",
+    "- Use LKR for any prices or budgets.",
+    "- Clearly separate Brand-New vs Used.",
+    "- Only state exact specs/prices if verified; if unsure or unverified, say so plainly without guessing or inventing dates/links."
   ].join("\n");
 
   if (mode === "recommend") {
     return [
       rules,
-      "Mode: AI Laptop Recommendation",
+      "Task: Laptop Recommendation (/laptopguide recommend)",
       "User input: " + (userArgs || "(none provided)"),
-      "Ask for any missing details among: Budget (LKR), Study Field / Degree, and Intended Usage (Programming, Networking, Cybersecurity, Gaming, Video Editing, General Studies), while still providing structured initial advice.",
-      "Cover: suitable Brand-New and Used laptops, specs/performance/battery/upgradeability comparison, MacBook vs Windows when relevant, advantages/disadvantages, and clear buying recommendations."
+      "If budget (LKR), degree/field, or usage (Programming, Networking, Cybersecurity, Gaming, Video Editing, General Studies) is missing, ask clearly for what is missing while giving practical starting guidance.",
+      "Structure with clear sections: Brand-New vs Used, Specs & Upgradeability, Performance & Battery, Mac vs Windows (when relevant), Pros & Cons, and Final Pick."
     ].join("\n");
   }
 
   if (mode === "compare") {
     return [
       rules,
-      "Mode: Laptop Comparison",
+      "Task: Laptop Comparison (/laptopguide compare)",
       "User input: " + (userArgs || "(none provided)"),
-      "If fewer than 2 models are given, ask which models to compare and explain what will be compared.",
-      "Cover: CPU, GPU, RAM, SSD, display, battery, and build quality; real-world performance; Brand-New vs Used LKR market prices; best value-for-money option; and university software & virtualization tools compatibility."
+      "If fewer than 2 models are given, ask which models to compare.",
+      "Structure cleanly model-by-model or feature-by-feature (without markdown tables): Processor/GPU, RAM/SSD & Upgradeability, Display/Battery/Build, Real-world Performance & VMs/University Software, Brand-New vs Used LKR context, and Best Value Verdict."
     ].join("\n");
   }
 
