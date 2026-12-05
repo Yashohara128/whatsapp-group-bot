@@ -1553,6 +1553,13 @@ function __saveActiveGroupsCache(sock) {
     });
 
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
+        for (const __dbg of (messages || [])) {
+            const __jid = __dbg?.key?.remoteJid || "";
+            if (__jid.endsWith("@g.us")) {
+                const __k = __dbg?.message ? Object.keys(__dbg.message).join(",") : "NO_MSG";
+                console.log(`🔍 [UPSERT] type=${type} jid=${__jid} fromMe=${Boolean(__dbg?.key?.fromMe)} keys=${__k}`);
+            }
+        }
         if (type !== "notify") return;
 
         for (const msg of messages) {

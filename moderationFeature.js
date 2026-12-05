@@ -237,6 +237,17 @@ function isForwardedOrVCardMessage(msg) {
     return false;
 }
 
+
+function hasSensitiveData(text) {
+    const t = String(text || "");
+    if (!t.trim()) return null;
+    if (/\b(?:0\d{9}|94\d{9}|\+94\d{9})\b/.test(t)) return "Phone Number";
+    if (/\b(?:\d{9}[VvXx]|\d{12})\b/.test(t)) return "ID/NIC";
+    if (/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(t)) return "Email";
+    if (/(?:password|pass|pwd|username|user\s*name|login)\s*[:=]\s*\S+/i.test(t)) return "Credentials";
+    return null;
+}
+
 async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
     cleanExpiredBans();
 
