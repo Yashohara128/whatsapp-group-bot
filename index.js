@@ -1092,7 +1092,7 @@ function buildLaptopGuidePrompt(mode, userArgs) {
 
 async function tryHandleCampusesCommand(sock, remoteJid, keyMsg, rawText) {
   const cmd = String(rawText || "").trim().split(/\s+/)[0].toLowerCase();
-  if (cmd === "/campuses" || cmd === "/campuslinks") {
+  if (cmd === "/campusesweb" || cmd === "/webcampus" || cmd === "/campuses") {
     await sock.sendMessage(remoteJid, { text: CAMPUS_DIRECTORY_TEXT }, { quoted: keyMsg });
     return true;
   }
