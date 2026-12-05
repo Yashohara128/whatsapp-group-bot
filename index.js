@@ -2088,7 +2088,7 @@ if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) con
                     continue;
                 }
 
-    if (await tryHandleCampusesCommand(sock, remoteJid, keyMsg, text)) return;
+    if (await tryHandleCampusesCommand(sock, chatId, msg, text)) continue;
                     if (await tryHandleLaptopGuideSubcommand(sock, chatId, text, msg)) continue;
                 if (ifslsAnswers[firstWord]) {
                     await replyText(ifslsAnswers[firstWord]);
