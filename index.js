@@ -2325,6 +2325,25 @@ function __suggestCommands(rawCmd) {
                     continue;
                 }
 
+                
+                if (isVoiceStickerMessage(msg)) {
+                    console.log("🚫 [VOICE STICKER BLOCKED] chatId=" + chatId + " sender=" + senderJid);
+                    try {
+                        if (chatId && chatId.endsWith("@g.us") && msg.key) {
+                            await sock.sendMessage(chatId, { delete: msg.key });
+                        }
+                    } catch (_) {}
+                    try {
+                        global.__ifslsVoiceStickerReplyCd = global.__ifslsVoiceStickerReplyCd || new Map();
+                        const lastCd = global.__ifslsVoiceStickerReplyCd.get(chatId) || 0;
+                        if (chatId && chatId.endsWith("@g.us") && Date.now() - lastCd > 5000) {
+                            global.__ifslsVoiceStickerReplyCd.set(chatId, Date.now());
+                            await sock.sendMessage(chatId, { text: "හා හා voice sticker වලින් group එක ඇතුලෙ කෑ ගහන්න නං බැ ළමයි sorry ආ ❤️🥹" }, { quoted: msg });
+                        }
+                    } catch (_) {}
+                    continue;
+                }
+
                 const trimmedForCmd = text.replace(/^\s+/, "");
                 if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
 
