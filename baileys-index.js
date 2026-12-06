@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 
 // GITHUB_94_BAILEYS_ENFORCED
 function isSriLankan(number) {
@@ -81,11 +83,12 @@ async function handleNonSriLankanOnGroupAdd(sock, groupId, participants) {
     return kickedSet;
 }
 
-function buildWelcomeForUser(digitsOrTag) {
-    const label = digitsOrTag || "student";
+function buildWelcomeForUser(displayLabel, useAtPrefix = true) {
+    const cleanLabel = String(displayLabel || "student").trim();
+    const greetingTarget = useAtPrefix ? ("@" + cleanLabel.replace(/^@+/, "")) : ("*" + cleanLabel + "*");
     const firstMsg =
         "🎓 *Welcome to IFSLS 11th INTAKE MAIN GROUP* 🎓\n\n" +
-        "👋 Hello / ආයුබෝවන් @" + label + ",\n\n" +
+        "👋 Hello / ආයුබෝවන් " + greetingTarget + ",\n\n" +
         "Please follow these group guidelines to maintain a good learning environment.\n" +
         "කරුණාකර සමූහයේ යහපැවැත්ම උදෙසා පහත නීති මාලාව පිළිපදින්න.\n\n" +
         "*GROUP RULES / නීති මාලාව:*\n" +
@@ -110,11 +113,13 @@ function buildWelcomeForUser(digitsOrTag) {
         "📌 */stipend* - ශිෂ්‍යාධාර දීමනා පිළිබඳව.\n" +
         "📌 */conditions* - Degree හදාරන කාලය තුලදි පිලිපැදිය යුතු නීති.\n" +
         "📌 */applycenters* - Apply කීරිමේ මධ්‍යස්ථාන පිළිබඳ විස්තර.\n" +
+"💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n" +
+"🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n" +
         "📌 */applysteps* - අයදුම් කිරීමේ පියවර.\n" +
         "📌 */afterapplysteps* - අයදුම් කිරීමෙන් පසු පියවර.\n" +
         "📌 */ministrycontact* - Ministry Department එක contact කර ගැනීම සදහා\n\n" +
         "📌 */ugccancel* - UGC Registration Cancel කිරීම සදහා\n" +
-        "📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n" +
+        "💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n" +
         "📌 */jobs* - Internships සහ Jobs විස්තර\n" + +
         "📌 */boarding* - බෝඩිම් / Accommodation Web & Video\n\n" +
         "📄 *Guide Books (භාෂා 3):*\n" +
@@ -128,28 +133,121 @@ function buildWelcomeForUser(digitsOrTag) {
     return { firstMsg, secondMsg };
 }
 
+async function resolveWelcomeIdentity(sock, u, targetJid) {
+    const rawDigits = String((u && u.digits) || targetJid.split("@")[0] || "").split(":")[0].replace(/\D/g, "");
+    let phoneJid = targetJid.endsWith("@s.whatsapp.net") ? targetJid : "";
+    let phoneDigits = phoneJid ? rawDigits : "";
+    let mentionJid = targetJid;
+    let userName = "";
+
+    const isUsableName = (val) => {
+        if (!val) return false;
+        const s = String(val).trim();
+        if (!s || s === "." || s === "~") return false;
+        if (/^[+\d\s()-]+$/.test(s)) return false;
+        return true;
+    };
+
+    const directNames = [u?.name, u?.pushName, u?.notify, u?.verifiedName];
+    for (const n of directNames) {
+        if (isUsableName(n)) { userName = String(n).trim(); break; }
+    }
+
+    if (!phoneJid && targetJid.endsWith("@lid")) {
+        try {
+            const mappedPn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(targetJid);
+            if (mappedPn) {
+                const pnStr = String(mappedPn).includes("@") ? String(mappedPn) : (String(mappedPn).replace(/\D/g, "") + "@s.whatsapp.net");
+                const pnDigits = pnStr.split("@")[0].split(":")[0].replace(/\D/g, "");
+                if (pnDigits) {
+                    phoneJid = pnDigits + "@s.whatsapp.net";
+                    phoneDigits = pnDigits;
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (u && u.groupId) {
+        try {
+            const meta = await sock.groupMetadata(u.groupId);
+            for (const p of meta?.participants || []) {
+                const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean).map(String);
+                const matches = pIds.some((id) => {
+                    if (id === targetJid || (phoneJid && id === phoneJid)) return true;
+                    const d = id.split("@")[0].split(":")[0].replace(/\D/g, "");
+                    return d && ((rawDigits && d === rawDigits) || (phoneDigits && d === phoneDigits));
+                });
+                if (!matches) continue;
+
+                for (const id of pIds) {
+                    if (id.endsWith("@s.whatsapp.net")) {
+                        const d = id.split("@")[0].split(":")[0].replace(/\D/g, "");
+                        if (d) { phoneJid = d + "@s.whatsapp.net"; phoneDigits = d; }
+                    }
+                }
+                if (!userName) {
+                    for (const n of [p?.notify, p?.name, p?.verifiedName]) {
+                        if (isUsableName(n)) { userName = String(n).trim(); break; }
+                    }
+                }
+                break;
+            }
+        } catch (_) {}
+    }
+
+    if (!userName) {
+        const stores = [sock?.contacts, sock?.store?.contacts].filter((s) => s && typeof s === "object");
+        const lookupKeys = [targetJid, phoneJid].filter(Boolean);
+        for (const st of stores) {
+            for (const k of lookupKeys) {
+                const c = st[k];
+                if (c) {
+                    for (const n of [c?.notify, c?.name, c?.verifiedName]) {
+                        if (isUsableName(n)) { userName = String(n).trim(); break; }
+                    }
+                }
+                if (userName) break;
+            }
+            if (userName) break;
+        }
+    }
+
+    if (phoneJid) mentionJid = phoneJid;
+    const fallbackDigits = phoneDigits || rawDigits || "student";
+    return { userName, phoneDigits, fallbackDigits, mentionJid };
+}
+
 async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
+    sock = global.__welcomeSock || sock;
+    const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
+    if (!sock || !sock.user || (typeof wsState === "number" && wsState !== 1)) {
+        return;
+    }
     for (const u of list) {
         if (checkBlacklistFn && checkBlacklistFn(u.jid)) continue;
         const targetJid = u && u.jid ? String(u.jid) : (u && u.digits ? String(u.digits) + "@lid" : null);
         if (!targetJid) continue;
-        const tagDigits = String((u && u.digits) || targetJid.split("@")[0] || "student").replace(/\D/g, "") || "student";
-        const { firstMsg, secondMsg } = buildWelcomeForUser(tagDigits);
+
+        const { userName, fallbackDigits, mentionJid } = await resolveWelcomeIdentity(sock, u, targetJid);
+        const dmLabel = userName || fallbackDigits;
+        const { firstMsg, secondMsg } = buildWelcomeForUser(dmLabel, !userName);
+
         let delivered = false;
         try {
             await sock.sendMessage(targetJid, { text: firstMsg });
             await new Promise((r) => setTimeout(r, 2500));
             await sock.sendMessage(targetJid, { text: secondMsg });
-            console.log("📩 [WELCOME DM SENT] To:", targetJid);
+            console.log("📩 [WELCOME DM SENT] To:", targetJid, "| Name:", userName || "(none)", "| Fallback:", fallbackDigits);
             delivered = true;
         } catch (err) {
             console.error("⚠️ [WELCOME DM FAILED] To:", targetJid, ":", err.message);
         }
         if (!delivered && u && u.groupId) {
             try {
-                const mentionText = "@" + tagDigits + "\n\n" + firstMsg + "\n\n" + secondMsg;
-                await sock.sendMessage(u.groupId, { text: mentionText, mentions: [targetJid] });
-                console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| User:", targetJid);
+                const { firstMsg: grpFirst, secondMsg: grpSecond } = buildWelcomeForUser(fallbackDigits, true);
+                const mentionText = grpFirst + "\n\n" + grpSecond;
+                await sock.sendMessage(u.groupId, { text: mentionText, mentions: [mentionJid] });
+                console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| Mention:", mentionJid, "| Name:", userName || "(none)");
             } catch (gErr) {
                 console.error("❌ [WELCOME FALLBACK ERROR]:", gErr.message);
             }
@@ -188,10 +286,13 @@ if (typeof startWelcomeBatchScheduler === "function") {
 }
 
 
-const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
+const WELCOME_JOIN_DELAY_MS = 30 * 60 * 1000;
+const WELCOME_REST_GAP_MS = 15 * 60 * 1000;
+const WELCOME_CHECK_INTERVAL_MS = 30 * 1000;
 global.pendingWelcomeByGroup = global.pendingWelcomeByGroup || new Map();
 const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
 global.__welcomeBatchTimerStarted = global.__welcomeBatchTimerStarted || false;
+global.__lastWelcomeSentAt = global.__lastWelcomeSentAt || 0;
 
 function __getParticipantJid(p) {
     if (!p) return "";
@@ -215,25 +316,56 @@ function __isUserBlacklisted(jid) {
 }
 
 async function flushWelcomeBatches(sock) {
-    for (const [, usersMap] of pendingWelcomeByGroup.entries()) {
-        const users = Array.from(usersMap.values());
-        usersMap.clear();
-        if (users.length === 0) continue;
-        const blFn = typeof __isUserBlacklisted === "function"
-            ? __isUserBlacklisted
-            : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
-        await sendWelcomeInboxToUsers(sock, users, blFn);
+    sock = global.__welcomeSock || sock;
+    const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
+    if (!sock || !sock.user || (typeof wsState === "number" && wsState !== 1)) {
+        return;
+    }
+    const now = Date.now();
+    if (now - (global.__lastWelcomeSentAt || 0) < WELCOME_REST_GAP_MS) {
+        return;
+    }
+
+    const blFn = typeof __isUserBlacklisted === "function"
+        ? __isUserBlacklisted
+        : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
+
+    for (const [groupId, usersMap] of pendingWelcomeByGroup.entries()) {
+        if (!usersMap || usersMap.size === 0) continue;
+
+        for (const [userKey, userObj] of Array.from(usersMap.entries())) {
+            const joinedAt = (userObj && typeof userObj.joinedAt === "number")
+                ? userObj.joinedAt
+                : (now - WELCOME_JOIN_DELAY_MS);
+
+            if (now - joinedAt < WELCOME_JOIN_DELAY_MS) {
+                continue;
+            }
+
+            usersMap.delete(userKey);
+            if (usersMap.size === 0) {
+                pendingWelcomeByGroup.delete(groupId);
+            }
+
+            if (blFn && blFn(userObj?.jid)) {
+                continue;
+            }
+
+            await sendWelcomeInboxToUsers(sock, [userObj], blFn);
+            global.__lastWelcomeSentAt = Date.now();
+            return;
+        }
     }
 }
 
 function startWelcomeBatchScheduler(sock) {
+    if (sock) global.__welcomeSock = sock;
     if (global.__welcomeBatchTimerStarted) return;
     global.__welcomeBatchTimerStarted = true;
     setInterval(() => {
         flushWelcomeBatches(sock).catch((e) => console.error("[welcome-timer]", e.message));
-    }, WELCOME_BATCH_INTERVAL_MS);
+    }, WELCOME_CHECK_INTERVAL_MS);
 }
-
 global.flushWelcomeBatches = flushWelcomeBatches;
 global.startWelcomeBatchScheduler = startWelcomeBatchScheduler;
 
@@ -254,6 +386,105 @@ const {
 } = require("./features");
 const { handleCutoffFeature } = require("./cutoffFeature");
 const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
+
+// === INTAKE 12 SINGLE-GROUP RULE (NON-ADMIN ONLY) ===
+const INTAKE_12_GROUP_IDS = [
+    "120363432175899527@g.us",
+    "120363432480567113@g.us",
+];
+
+function __extractDigitsList(ids) {
+    const out = new Set();
+    for (const raw of ids) {
+        if (!raw) continue;
+        const s = String(raw);
+        out.add(s);
+        const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+        if (d) out.add(d);
+    }
+    return out;
+}
+
+async function __enforceIntake12SingleGroup(sock, update) {
+    try {
+        if (!update || update.action !== "add") return;
+        const groupId = update.id;
+        if (!groupId || !INTAKE_12_GROUP_IDS.includes(groupId)) return;
+
+        const targetMeta = await sock.groupMetadata(groupId);
+        const targetAdmins = new Set();
+        for (const p of targetMeta?.participants || []) {
+            if (p?.admin === "admin" || p?.admin === "superadmin") {
+                for (const id of [p?.jid, p?.phoneNumber, p?.id, p?.lid]) {
+                    if (id) {
+                        targetAdmins.add(String(id));
+                        const d = String(id).split("@")[0].split(":")[0].replace(/\D/g, "");
+                        if (d) targetAdmins.add(d);
+                    }
+                }
+            }
+        }
+
+        const otherIntake12Ids = INTAKE_12_GROUP_IDS.filter((id) => id !== groupId);
+        if (otherIntake12Ids.length === 0) return;
+
+        const otherSnapshots = [];
+        for (const ogid of otherIntake12Ids) {
+            try {
+                const ometa = await sock.groupMetadata(ogid);
+                const memberTokens = new Set();
+                for (const op of ometa?.participants || []) {
+                    for (const id of [op?.jid, op?.phoneNumber, op?.id, op?.lid]) {
+                        if (id) {
+                            memberTokens.add(String(id));
+                            const d = String(id).split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) memberTokens.add(d);
+                        }
+                    }
+                }
+                otherSnapshots.push({ ogid, subject: ometa?.subject || ogid, memberTokens });
+            } catch (_) {}
+        }
+
+        for (const participant of update.participants || []) {
+            const pStr = String(participant);
+            const pDigits = pStr.split("@")[0].split(":")[0].replace(/\D/g, "");
+            const tokens = __extractDigitsList([pStr, pDigits]);
+
+            let isAdmin = false;
+            for (const t of tokens) {
+                if (targetAdmins.has(t)) {
+                    isAdmin = true;
+                    break;
+                }
+            }
+            if (isAdmin) continue;
+
+            let matchedGroup = null;
+            for (const snap of otherSnapshots) {
+                for (const t of tokens) {
+                    if (snap.memberTokens.has(t)) {
+                        matchedGroup = snap.subject;
+                        break;
+                    }
+                }
+                if (matchedGroup) break;
+            }
+
+            if (matchedGroup) {
+                const tag = pDigits ? `@${pDigits}` : `@${pStr.split("@")[0]}`;
+                await sock.sendMessage(groupId, {
+                    text: `⚠️ ${tag} — ඔබ දැනටමත් *${matchedGroup}* (Intake 12) group එකේ සිටින බැවින්, Non-admin සාමාජිකයෙකුට එක Intake 12 group එකකට පමණක් සිටිය හැක.`,
+                    mentions: [pStr]
+                });
+                try {
+                    await sock.groupParticipantsUpdate(groupId, [pStr], "remove");
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+}
+
 if (typeof fs === "undefined") { global.fs = require("fs"); }
 if (typeof path === "undefined") { global.path = require("path"); }
 
@@ -354,7 +585,9 @@ function loadGuides() {
 const TARGET_GROUP_IDS = [
     "120363427144307038@g.us",
     "120363428845309010@g.us",
-    "120363431402119738@g.us"
+    "120363431402119738@g.us",
+    "120363432175899527@g.us",
+    "120363432480567113@g.us",
 ];
 
 const ifslsAnswers = {
@@ -461,13 +694,7 @@ Interviews අවසන් වීමෙන් පසු ඉදිරි පි�
 🎓🌟 *WISH YOU ALL THE BEST FOR YOUR SELECTION RESULTS!* 🌟🎓
 
 🎓 *IFSLS STUDENT ADMIN COMMUNITY*`,
-    "/onlinecertificate": "📜 *Online A/L & O/L Exam Certificates ගෙදරටම ගෙන්වා ගන්නා ආකාරය:*\n\n" +
-                          "සහතිකය Online මඟින් අයදුම් කර ගෙදරටම ගෙන්වා ගැනීමට පහත පියවර අනුගමනය කරන්න:\n" +
-                          "1️⃣ Department of Examinations නිල වෙබ් අඩවියට පිවිසෙන්න: https://doenets.lk\n" +
-                          "2️⃣ එහි ඇති 'Online Certificate Application' හරහා Apply කරන්න.\n" +
-                          "3️⃣ ගාස්තුව Online හෝ තැපැල් කාර්යාලය හරහා ගෙවා දින කිහිපයකින් Post එකෙන් සහතිකය ගෙදරටම ගෙන්වා ගන්න.\n\n" +
-                          "🎥 *වීඩියෝ මාර්ගෝපදේශය (Video Guide):*\n" +
-                          "🔗 https://www.facebook.com/share/v/1JxcGvZMoQ/",
+    "/onlinecertificate": "📜 *ONLINE CERTIFICATE APPLICATION GUIDE*\n_G.C.E. (O/L & A/L) Exam Certificates & Online Birth Certificate_\n\n━━━━━━━━━━━━━━━━━━━━━━\n🎓 *1. G.C.E. O/L & A/L Exam Certificates (Online)*\nශ්‍රී ලංකා විභාග දෙපාර්තමේන්තුව හරහා විභාග සහතික Online මඟින් ඉල්ලුම් කිරීම:\n\n• *Official Portal:* https://doenets.lk\n• *Process:* Portal එකට පිවිස *Online Certificate Application* වෙත ගොස් අයදුම්පත සම්පූර්ණ කරන්න.\n• *Payment & Delivery:* Online හෝ තැපැල් කාර්යාලය මඟින් ගාස්තු ගෙවීමෙන් පසු තැපෑලෙන් (Post) සහතිකය ලබාගත හැක.\n• *Video Walkthrough:* https://www.facebook.com/share/v/1JxcGvZMoQ/\n\n━━━━━━━━━━━━━━━━━━━━━━\n👶 *2. Online Birth Certificate — උප්පැන්න සහතිකය (RGD e-BMD)*\nරෙජිස්ට්‍රාර් ජනරාල් දෙපාර්තමේන්තුවේ e-BMD සේවාව හරහා සහතික පිටපතක් ලබාගැනීම:\n\n• *Official Portal:* https://online.ebmd.rgd.gov.lk\n• *Step 01:* Portal එකට පිවිස අදාළ උප්පැන්න සහතික විස්තර ඇතුළත් කර Application එක Submit කරන්න.\n• *Step 02:* දින 2ක් ඇතුළත Email / SMS මඟින් ලැබෙන Payment Link එකෙන් Online ගෙවීම (Visa / MasterCard) සිදු කරන්න.\n• *Step 03:* තැපෑලෙන් (Speed / Registered Post) හෝ අදාළ ප්‍රාදේශීය ලේකම් කාර්යාලයෙන් සහතිකය ලබාගන්න (සාමාන්‍යයෙන් වැඩ කරන දින 5ක් පමණ ගතවේ).\n\n━━━━━━━━━━━━━━━━━━━━━━\n_⚠️ කරුණාකර සියලුම විස්තර (NIC, Index No / Registration Details) නිවැරදිව ඇතුළත් කරන්න. Official portals පමණක් භාවිතා කරන්න._",
     "/coursechange": "📝 *Course Change Letter Structure:*\n\n" +
                      "ඔබට Course එකක් හෝ Campus එකක් වෙනස් කරගැනීමට අවශ්‍ය නම් අමාත්‍යාංශයට යොමු කළ යුතු Letter එකේ Format එක මෙන්න (සිංහල letter එක edit කිරිම සදහා PC එකක් භාවිතා කරන්න සියලුම letters word document format එකෙන් ලබා දී ඇත):\n\n" +
                      "🔗 English Letter Format: https://docs.google.com/document/d/10vvIaWHQY_JpzJu80Uc0UjOT0uGaeWy1/edit?usp=sharing&ouid=113936433707512643329&rtpof=true&sd=true\n\n" +
@@ -477,82 +704,7 @@ Interviews අවසන් වීමෙන් පසු ඉදිරි පි�
                   "ඔබ රජයේ විශ්වවිද්‍යාලයකට (UGC) තේරීපත්වී, පසුව IFSLS ණය යෝජනා ක්‍රමය යටතේ වෙනත් කැම්පස් එකකට යාමට අපේක්ෂා කරන්නේ නම්, UGC ලියාපදිංචිය නිල වශයෙන් අවලංගු කර (Cancel කර) පාසල් අස්වීමේ සහතිකය (School Leaving Certificate) ලබාගත යුතුය.\n\n" +
                   "📁 *අදාළ Official Document Form එක මෙතනින් ඩවුන්ලෝඩ් කරගන්න:*\n" +
                   "🔗 https://drive.google.com/file/d/113EmLqJJeRiPHdwp4XNJKZhlBIxsb1uR/view?usp=sharing",
-    "/laptopguide": "💻 *Undergraduate Laptop Buying Guide 2026*\n\n" +
-                    "හැමෝම මේ දවස් වල campus apply කරන ගමන් නේ. ඉතින් ගොඩක් අයට එන ප්‍රශ්නයක් තමා කොහොමද අපි අපේ ඉස්සරහට degree එකට ගැලපෙන laptop model එකක් එහෙම නැත්නම් PC එකක් select කරගන්නේ කියල. \n\n" +
-                    "ඉතින් undergraduate level එකේ ඉන්න ඔයාලට ඉස්සරහටම කියන්න ඕන studio එකක් කරන ගානට යන performance ඕන devices මේ කාලෙට අවශ්‍ය නැ කියන එක. මොකද ඔයාලා invest කරල buy කරන්නෙ නෑ නේද තාම? හැමෝම තියනවා නේ ආර්ථික පැත්තෙන් අඩුපාඩුකම්. ඉතින් normally day to day campus වැඩ ටික කරගන්න model එකක් select කරගන්න විදිහ අපි බලමු. මමත් undergraduate level එකේ ඉන්න නිසා මගේ personal experience එක, knowledge එක මම share කරගන්නවා ඔයාලත් එක්ක 😊💗\n\n" +
-                    "📌 *Question 01*\n" +
-                    "මම යන්න ඕන Brand new ද used condition laptop එකකටද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "ඒක සම්පූර්ණයෙන්ම තීරණය වෙන්නේ ඔයාගේ budget එක මත. හිතන්න ඔයාගේ අතේ මේ වෙලාවේ තියෙන්නේ රුපියල් 80,000ක් වගේ. ඉතින් එතනින් එහාට ඔයාට සල්ලි නැහැ. හැමෝම දන්නවා 80කට brand new එකකට යන්න අමාරුයි කියලා. ඉතින් 80ට ගැලපෙන හොඳම conditions තියෙන used model එකකට ඔයාට යන්න වෙනවා.\n\n" +
-                    "📌 *Question 02*\n" +
-                    "Used model එකක් purchase කරනකොට බලන්න ඕන දේවල් මොනවද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "මේක හොඳ ප්‍රශ්නයක්! ඉහේ කෙස් ගානට laptop sell කරන shops තියෙනවා දැන් ලංකාවේ. ඒ අස්සේ බාල කුණු ගොඩවල් විකුණන shops තියෙනවා customer ගොනාට විකුණලා. ඉතින් ඔයාලා purchase කරන second hand device එක ගන්න කලින් එතනින් අහලා දැනගන්න ඒ device එක Refurbished laptop එකක් ද කියලා. කොයි වෙලාවකවත් refurbished model එකකට යන්න එපා! මොකද hardware parts ගොඩක් දුරට original parts නෙවේ. ඉතින් ඔයාලා long term 4 Year + use කරන්න බලාපොරොත්තු වෙන නිසා 'A+ Grade' කියල models තියෙනවා, ඒ model එකකට යන්න.\n\n" +
-                    "📌 *Question 03*\n" +
-                    "හරි A+ grade එකක් තෝරගත්තා, කොහොමද අපි ඒක check කරගන්නේ හරියට shop එකේදි?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "ඔයා කලින් Model එක select කරගෙන යනවනං shop එකෙන් ඒ model එක ඔයාට පෙන්නයි. මේ වැඩේට පැයක් 2ක් වගේ යයි. මතක ඇතුව ඔයා යනකොට pen එකකට හොඳ high quality video clip එකක් download කරගෙන දාලා අරගෙන යන්න.\n\n" +
-                    "1️⃣ **Physical Condition:** laptop එක අතට දුන්නහම physical conditions check කරන්න. කොන් තැලිලා සිරිලා තියෙනවනම් purchase කරන්න එපා 👋\n" +
-                    "2️⃣ **Ports Check:** pen drive එක USB ports වලට plug කර බලන්න. issue එකක් නැතුව pen එක වැඩනම් USB OK ✅ අනිත් ports ටිකත් check කරගන්න.\n" +
-                    "3️⃣ **Display, Sound & Battery:** pen drive එකේ video එක play කරන්න. brightness full වැඩි කරලා, charge එකේ තියෙනවනං unplug කරන්න. speakers volume එක 75%ක් දාලා sounds check කරන්න. display එකේ burn marks එහෙම තියෙනවද බලාගන්න. විනාඩි 10ක් විතර video එක play කරන්න.\n" +
-                    "4️⃣ **WiFi Connection:** shop එකෙන් wifi connect කරලා connections stable ද බලන්න.\n\n" +
-                    "📌 *Question 04*\n" +
-                    "Warranty Period එක කොහොමද Decide කරන්නෙ?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "Usually warranty period එක used වලට මාස 3 - 6ක් ලැබෙනවා. සති ගණන් වල Checking warranty විතරක් කියන තැන් වලින් laptop ගන්න එපා ❌\n\n" +
-                    "📌 *Question 05*\n" +
-                    "ඔය ඔක්කොම හරි කියමු, performance කොහොමද select කරගන්න ඕන?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "දැන් තමා හොඳම ප්‍රශ්නේ! Degree එක එක්ක බලමු අඩුම තියෙන්න ඕන specs ටික:\n\n" +
-                    "📝 **IT Degree එකකට (Minimum Specs):**\n" +
-                    "• **CPU:** Core i5 8th gen UP (eg: 8600U / 8300H - H නම් high performance, U නම් battery life එකට හොඳයි)\n" +
-                    "• **RAM:** 16GB Must or Upper\n" +
-                    "• **Storage:** 512GB - 2TB SSD (M.2 හෝ NVMe support වෙන්න ඕන)\n" +
-                    "• **OS:** Windows 11 64-bit\n" +
-                    "• **GRAPHIC CARD:** INTEL UHD ඇති සාමාන්‍ය IT Degree එකකටනම් Multimedia වගේ Special Degree එකක්නම් Minimum RTX 2050 වගේ card එකකට යන්න (Equal to GTX 1060) \n\n" +
-                    "📝 **Engineering / Management / Art (IT නොවන ඕනම Degree එකකට):**\n" +
-                    "• **CPU:** Core i5 8th gen UP\n" +
-                    "• **RAM:** 8GB\n" +
-                    "• **Storage:** 256GB - 1TB SSD (M.2 NVMe)\n\n" +
-                    "📌 *Question 06*\n" +
-                    "මට brand new laptop එකකට යන්න ඕන, budget එක 2Lakh වගේ තියෙනවා. මම මොකද කරන්නේ?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "ප්‍රශ්නයක් නැහැ! ඔයා මොන degree එක කරත් brand new ඒ ගානට යනවනං minimum i5 12th gen / 13th gen වගේ performance තියෙන laptop එකකට යන්න 😊👋\n\n" +
-                    "📌 *Question 07*\n" +
-                    "ඔය ඔක්කොම කිව්වේ intel වලටනෙ, AMD Ryzen යනවනං කොහොමද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "Ryzen වගේ යනවනං Ryzen 5 5000 series එකක් වගේ බලන්න minimum brand new ගන්නකොට.\n\n" +
-                    "📌 *Question 08*\n" +
-                    "එතකොට MacBook එකකට යන්න එපාද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "සල්ලි තියෙනවනම් අවුලක් නැහැ 😂 යන්න අනේ! හැබැයි issues තියෙනවා. ඔයා IT කරන කෙනෙක් නම් ගොඩක් virtual machines වගේ run කරන්න වෙනවා. එතකොට පොඩි පොඩි issues එනවා, dual booting කරන්න අමාරුයි. තව ගොඩක් අය crack software use කරන්නේ (ලංකාවේ කවුද genuine software පාවිච්චි කරන්නේ 😂🤭). Apple වල security එකත් එක්ක crack software වල ප්‍රශ්න ඇති වෙනවා ☹️. හොඳම දේ undergraduate වශයෙන් risk එකක් නොගෙන Windows වලට යන්න 😊✅\n\n" +
-                    "📌 *Question 09*\n" +
-                    "අපිට used and brand new යනවනං හොඳ laptop models මොනවද?\n\n" +
-                    "✅ *Answer:*\n" +
-                    "Brand එක මත depend වෙන්න එපා කොයි වෙලාවකවත්. හැම brand එකකම මොක්ක හරි issue එකක් තියෙනවා.\n\n" +
-                    "🔴 **Recommended Used Models :**\n" +
-                    "• Dell Vostro / Latitude\n" +
-                    "• Acer Aspire\n" +
-                    "• HP EliteBook\n" +
-                    "• Lenovo ThinkPad T Series & Yoga Series \n\n" +
-                    "🔴 **Brand New Budget Friendly:**\n" +
-                    "• Asus ExpertBook / VivoBook\n" +
-                    "• HP Pavilion / Notebooks\n" +
-                    "• Acer Aspire 5 or upper\n" +
-                    "• Lenovo ThinkBook / IdeaPad\n\n" +
-                    "🔴 **Gaming Series:**\n" +
-                    "• HP Victus\n" +
-                    "• Asus TUF\n" +
-                    "• MSI Cyber\n" +
-                    "• Lenovo Legion\n" +
-                    "• Lenovo LOQ",
-    "/boarding": "🏠 *Boarding Places & Accommodation (නවාතැන් පහසුකම් හොයාගන්නා හැටි):*\n\n" +
-                 "ඔබගේ කැම්පස් එක අසලින් බෝඩිමක් / ඇනෙක්ස් එකක් හොයාගැනීමට පහත වෙබ් අඩවි සහ Video භාවිතා කරන්න:\n\n" +
-                 "🎥 *බෝඩිම් සෙවීමේ උපදෙස් වීඩියෝව (Video Guide):*\n" +
-                 "🔗 https://www.facebook.com/share/v/18ZG8KkSgf/\n\n" +
-                 "🌐 *හොඳම Boarding Web Platforms:*\n" +
-                 "• *Ikman.lk (Property Section):* https://lk.ikman.lk/en/ads/property/rooms-annexes\n" +
-                 "• *Lankapropertyweb:* https://www.lankapropertyweb.com",
+    "/laptopguide": "💻 *LAPTOP GUIDE*\n\nකැම්පස් වැඩ වලට හරියන laptop එකක් තෝරගන්න පහළ options 4න් කැමති එක ගහන්න 👇\n\n1️⃣ */laptopguide recommend*\n• Budget (LKR), Degree/Field සහ Usage අනුව AI Laptop Recommendations\n\n2️⃣ */laptopguide compare*\n• Laptop models 2ක් හෝ වැඩි ගණනක් සංසන්දනය\n\n3️⃣ */laptopguide buyingguide*\n• Quick Buying Tips, Used Inspection Checklist & Scams ගැන කෙටි මගපෙන්වීම\n\n4️⃣ */laptopguide fullguide*\n• අපේ සම්පූර්ණ සිංහල Laptop Guide එක (කලින් තිබුණු full guide එක)\n\n💡 *උදාහරණ:*\n• `/laptopguide recommend`\n• `/laptopguide compare Dell Latitude 5511 vs ASUS Vivobook 14`\n• `/laptopguide buyingguide`\n• `/laptopguide fullguide`",
     "/jobs": "💼 *Internships & Job Opportunities (අධ්‍යාපනය අතරතුර රැකියා තොරතුරු):*\n\n" +
              "Degree එක කරන අතරතුර හෝ අවසානයේ Internships / Jobs හොයාගන්න පුළුවන් Groups පහතින් ලබාගත හැක:\n\n" +
              "🌐 *Top Job Portals:*\n" +
@@ -813,7 +965,8 @@ const MENU_MESSAGE =
     `📌 */coursechange* - Course Change Letter Format\n` +
     `📌 */affidavit* - දිවුරුම් ප්‍රකාශයක් ලබා ගැනීම සදහා\n` +
     `📌 */ugccancel* - UGC Registration Cancel කරන ආකාරය\n` +
-    `📌 */laptopguide* - Degree එකට හරියන Laptop Buying Guide\n` +
+    `💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n` +
+    `🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n` +
     `📌 */jobs* - Internships සහ Jobs විස්තර \n` +
     `📌 */boarding* - බෝඩිම් සොයාගන්නා ආකාරය / Accommodation Web & Video\n\n` +
     `*📄 මාර්ගෝපදේශක PDF (භාෂා 3):*\n` +
@@ -835,6 +988,204 @@ function extractMessageText(msg) {
     if (type === "imageMessage") return m.imageMessage?.caption || "";
     if (type === "videoMessage") return m.videoMessage?.caption || "";
     return "";
+}
+
+
+// --- Laptop Guide Sub-Commands (/laptopguide recommend | compare | buyingguide) ---
+const OLD_FULL_LAPTOP_GUIDE_TEXT = "💻 *Undergraduate Laptop Buying Guide 2026*\n\nහැමෝම මේ දවස් වල campus apply කරන ගමන් නේ. ඉතින් ගොඩක් අයට එන ප්‍රශ්නයක් තමා කොහොමද අපි අපේ ඉස්සරහට degree එකට ගැලපෙන laptop model එකක් එහෙම නැත්නම් PC එකක් select කරගන්නේ කියල. \n\nඉතින් undergraduate level එකේ ඉන්න ඔයාලට ඉස්සරහටම කියන්න ඕන studio එකක් කරන ගානට යන performance ඕන devices මේ කාලෙට අවශ්‍ය නැ කියන එක. මොකද ඔයාලා invest කරල buy කරන්නෙ නෑ නේද තාම? හැමෝම තියනවා නේ ආර්ථික පැත්තෙන් අඩුපාඩුකම්. ඉතින් normally day to day campus වැඩ ටික කරගන්න model එකක් select කරගන්න විදිහ අපි බලමු. මමත් undergraduate level එකේ ඉන්න නිසා මගේ personal experience එක, knowledge එක මම share කරගන්නවා ඔයාලත් එක්ක 😊💗\n\n📌 *Question 01*\nමම යන්න ඕන Brand new ද used condition laptop එකකටද?\n\n✅ *Answer:*\nඒක සම්පූර්ණයෙන්ම තීරණය වෙන්නේ ඔයාගේ budget එක මත. හිතන්න ඔයාගේ අතේ මේ වෙලාවේ තියෙන්නේ රුපියල් 80,000ක් වගේ. ඉතින් එතනින් එහාට ඔයාට සල්ලි නැහැ. හැමෝම දන්නවා 80කට brand new එකකට යන්න අමාරුයි කියලා. ඉතින් 80ට ගැලපෙන හොඳම conditions තියෙන used model එකකට ඔයාට යන්න වෙනවා.\n\n📌 *Question 02*\nUsed model එකක් purchase කරනකොට බලන්න ඕන දේවල් මොනවද?\n\n✅ *Answer:*\nමේක හොඳ ප්‍රශ්නයක්! ඉහේ කෙස් ගානට laptop sell කරන shops තියෙනවා දැන් ලංකාවේ. ඒ අස්සේ බාල කුණු ගොඩවල් විකුණන shops තියෙනවා customer ගොනාට විකුණලා. ඉතින් ඔයාලා purchase කරන second hand device එක ගන්න කලින් එතනින් අහලා දැනගන්න ඒ device එක Refurbished laptop එකක් ද කියලා. කොයි වෙලාවකවත් refurbished model එකකට යන්න එපා! මොකද hardware parts ගොඩක් දුරට original parts නෙවේ. ඉතින් ඔයාලා long term 4 Year + use කරන්න බලාපොරොත්තු වෙන නිසා 'A+ Grade' කියල models තියෙනවා, ඒ model එකකට යන්න.\n\n📌 *Question 03*\nහරි A+ grade එකක් තෝරගත්තා, කොහොමද අපි ඒක check කරගන්නේ හරියට shop එකේදි?\n\n✅ *Answer:*\nඔයා කලින් Model එක select කරගෙන යනවනං shop එකෙන් ඒ model එක ඔයාට පෙන්නයි. මේ වැඩේට පැයක් 2ක් වගේ යයි. මතක ඇතුව ඔයා යනකොට pen එකකට හොඳ high quality video clip එකක් download කරගෙන දාලා අරගෙන යන්න.\n\n1️⃣ **Physical Condition:** laptop එක අතට දුන්නහම physical conditions check කරන්න. කොන් තැලිලා සිරිලා තියෙනවනම් purchase කරන්න එපා 👋\n2️⃣ **Ports Check:** pen drive එක USB ports වලට plug කර බලන්න. issue එකක් නැතුව pen එක වැඩනම් USB OK ✅ අනිත් ports ටිකත් check කරගන්න.\n3️⃣ **Display, Sound & Battery:** pen drive එකේ video එක play කරන්න. brightness full වැඩි කරලා, charge එකේ තියෙනවනං unplug කරන්න. speakers volume එක 75%ක් දාලා sounds check කරන්න. display එකේ burn marks එහෙම තියෙනවද බලාගන්න. විනාඩි 10ක් විතර video එක play කරන්න.\n4️⃣ **WiFi Connection:** shop එකෙන් wifi connect කරලා connections stable ද බලන්න.\n\n📌 *Question 04*\nWarranty Period එක කොහොමද Decide කරන්නෙ?\n\n✅ *Answer:*\nUsually warranty period එක used වලට මාස 3 - 6ක් ලැබෙනවා. සති ගණන් වල Checking warranty විතරක් කියන තැන් වලින් laptop ගන්න එපා ❌\n\n📌 *Question 05*\nඔය ඔක්කොම හරි කියමු, performance කොහොමද select කරගන්න ඕන?\n\n✅ *Answer:*\nදැන් තමා හොඳම ප්‍රශ්නේ! Degree එක එක්ක බලමු අඩුම තියෙන්න ඕන specs ටික:\n\n📝 **IT Degree එකකට (Minimum Specs):**\n• **CPU:** Core i5 8th gen UP (eg: 8600U / 8300H - H නම් high performance, U නම් battery life එකට හොඳයි)\n• **RAM:** 16GB Must or Upper\n• **Storage:** 512GB - 2TB SSD (M.2 හෝ NVMe support වෙන්න ඕන)\n• **OS:** Windows 11 64-bit\n• **GRAPHIC CARD:** INTEL UHD ඇති සාමාන්‍ය IT Degree එකකටනම් Multimedia වගේ Special Degree එකක්නම් Minimum RTX 2050 වගේ card එකකට යන්න (Equal to GTX 1060) \n\n📝 **Engineering / Management / Art (IT නොවන ඕනම Degree එකකට):**\n• **CPU:** Core i5 8th gen UP\n• **RAM:** 8GB\n• **Storage:** 256GB - 1TB SSD (M.2 NVMe)\n\n📌 *Question 06*\nමට brand new laptop එකකට යන්න ඕන, budget එක 2Lakh වගේ තියෙනවා. මම මොකද කරන්නේ?\n\n✅ *Answer:*\nප්‍රශ්නයක් නැහැ! ඔයා මොන degree එක කරත් brand new ඒ ගානට යනවනං minimum i5 12th gen / 13th gen වගේ performance තියෙන laptop එකකට යන්න 😊👋\n\n📌 *Question 07*\nඔය ඔක්කොම කිව්වේ intel වලටනෙ, AMD Ryzen යනවනං කොහොමද?\n\n✅ *Answer:*\nRyzen වගේ යනවනං Ryzen 5 5000 series එකක් වගේ බලන්න minimum brand new ගන්නකොට.\n\n📌 *Question 08*\nඑතකොට MacBook එකකට යන්න එපාද?\n\n✅ *Answer:*\nසල්ලි තියෙනවනම් අවුලක් නැහැ 😂 යන්න අනේ! හැබැයි issues තියෙනවා. ඔයා IT කරන කෙනෙක් නම් ගොඩක් virtual machines වගේ run කරන්න වෙනවා. එතකොට පොඩි පොඩි issues එනවා, dual booting කරන්න අමාරුයි. තව ගොඩක් අය crack software use කරන්නේ (ලංකාවේ කවුද genuine software පාවිච්චි කරන්නේ 😂🤭). Apple වල security එකත් එක්ක crack software වල ප්‍රශ්න ඇති වෙනවා ☹️. හොඳම දේ undergraduate වශයෙන් risk එකක් නොගෙන Windows වලට යන්න 😊✅\n\n📌 *Question 09*\nඅපිට used and brand new යනවනං හොඳ laptop models මොනවද?\n\n✅ *Answer:*\nBrand එක මත depend වෙන්න එපා කොයි වෙලාවකවත්. හැම brand එකකම මොක්ක හරි issue එකක් තියෙනවා.\n\n🔴 **Recommended Used Models :**\n• Dell Vostro / Latitude\n• Acer Aspire\n• HP EliteBook\n• Lenovo ThinkPad T Series & Yoga Series \n\n🔴 **Brand New Budget Friendly:**\n• Asus ExpertBook / VivoBook\n• HP Pavilion / Notebooks\n• Acer Aspire 5 or upper\n• Lenovo ThinkBook / IdeaPad\n\n🔴 **Gaming Series:**\n• HP Victus\n• Asus TUF\n• MSI Cyber\n• Lenovo Legion\n• Lenovo LOQ";
+const CAMPUS_DIRECTORY_TEXT = "🎓 *APPROVED CAMPUSES & INSTITUTES DIRECTORY*\n\nපහළින් දැක්වෙන්නේ official websites සමඟ සකස් කරන ලද ලැයිස්තුවයි. Link එක මත tap කර නිල වෙබ් අඩවියට පිවිසෙන්න:\n\n🏛️ *Official Portal*\n\n• https://studentloans.mohe.gov.lk/ — *IFSLS Official Portal* (Ministry of Education)\n\n🏫 *Universities & Higher Education Campuses*\n\n• https://www.sliit.lk/ — *SLIIT* (Sri Lanka Institute of Information Technology)\n\n• https://www.nsbm.ac.lk/ — *NSBM* (NSBM Green University)\n\n• https://sltc.ac.lk/ — *SLTC* (SLTC Research University)\n\n• https://kiu.ac.lk/ — *KIU* (KAATSU International University)\n\n• https://www.cinec.edu/ — *CINEC* (CINEC Campus)\n\n• https://horizoncampus.edu.lk/ — *HORIZON* (Horizon Campus)\n\n\n• https://siba.edu.lk/ — *SIBA* (SIBA Campus)\n\n• https://saegis.ac.lk/ — *SAEGIS* (Saegis Campus)\n\n• https://esoft.lk/ — *ESOFT* (ESOFT Metro Campus)\n\n• https://ichemc.ac.lk/ — *ICHEM* (Institute of Chemistry Ceylon)\n\n• https://icbt.lk/ — *ICBT* (ICBT Campus)\n\n• https://www.bci.lk/ — *BCI* (BCI Campus)\n\n• https://niibs.lk/ — *NIIBS* (NIIBS Campus)\n\n• https://www.bms.ac.lk/ — *BMS* (Business Management School)\n\n• https://lyceumcampus.lk/ — *LYC* (Lyceum Campus)\n\n• https://www.casrilanka.com/ — *ICASL* (CA Sri Lanka)\n\n📌 *Note:* අයදුම් කිරීමට හෝ වැඩසටහන් තහවුරු කර ගැනීමට පෙර අදාළ ආයතනයේ නිල වෙබ් අඩවියෙන් නවතම තොරතුරු තහවුරු කර ගන්න.";
+const LAPTOP_BUYING_GUIDE_TEXT = "📘 *LAPTOP BUYING GUIDE*\n\nකඩේට ගිහින් හදිස්සියේ වැරදි එකක් අරන් පස්සේ දුක් නොවෙන්න මේ ටික හොඳට බලන්න 👇\n\n*1️⃣ Brand-New vs Used:*\n• *Used Business Laptops* (Latitude, ThinkPad, EliteBook වගේ corporate series): Build quality හොඳයි, RAM/SSD upgrade කරන්න පුළුවන්, budget එකට හොඳ value එකක් තියෙනවා. Battery wear සහ කෙටි warranty ගැන අවධානයෙන් ඉන්න.\n• *Brand-New Laptops:* Official warranty සහ අලුත් generation efficiency ලැබෙනවා. Entry-level slow/low-spec models වලට නොරැවටී තමන්ගේ වැඩේට ගැලපෙන spec එකක් ගන්න.\n\n*2️⃣ Used Laptop Inspection Checklist:*\n• *Battery & SSD Health:* Windows වල `powercfg /batteryreport` සහ `CrystalDiskInfo` (හෝ Mac වල Cycle Count / Capacity / Drive health) බලන්න. Fan noise සහ heat load එකත් check කරන්න.\n• *Display, Keyboard, Ports & Hinges:* Screen (dead pixels, white spots, flickers), හැම keyboard key එකක්ම, touchpad, USB/Type-C/HDMI/audio/Wi-Fi/cam/mic, සහ hinges/body cracks බලන්න.\n• *BIOS Lock & Warranty:* BIOS password / Computrace (`Activated` නම් avoid කරන්න), Mac වල iCloud sign-out & MDM lock check කරන්න. Original charger එකත් එක්ක ලිඛිත checking/hardware warranty ගන්න.\n\n*3️⃣ Intel / AMD Processors & MacBook Guide:*\n• පරණ generation i7 නමට වඩා, අලුත් generation i5 / Ryzen 5 (IT/Engineering වලට 16GB RAM + NVMe SSD) ගොඩක් practical.\n• *MacBook:* Apple Silicon (M1 / M2 / M3 / M4) models වලට යන්න; පරණ 2017–2019 Intel MacBooks avoid කරන්න. RAM/SSD upgrade කරන්න බැරි නිසා 16GB+ ගන්න එක safer; ඔයාගේ degree එකේ Windows-only CAD/engineering tools තියෙනවද කියලත් බලන්න.\n\n*4️⃣ Scams & ගන්න එපා දේවල්:*\n• 4GB RAM, HDD-only, locked BIOS/MDM/iCloud units, warranty bill නැති risky deals, හෝ 'A+/new' කියලා බොරුවට push කරන unverified units ගන්න එපා.";
+
+function buildLaptopGuidePrompt(mode, userArgs) {
+  const rules = [
+    "You are a friendly, practical Sri Lankan university laptop advisor replying on WhatsApp.",
+    "Write in clean, natural, encouraging English.",
+    "STRICT FORMATTING RULES FOR WHATSAPP:",
+    "- NEVER use markdown tables (no | pipes or |---| rows). Ever.",
+    "- Put a blank line between EVERY section AND a blank line between EVERY bullet point so lines never look cramped.",
+    "- Use single *asterisks* for bold (never **double asterisks**) and • for bullet points.",
+    "- Do NOT include price ranges or LKR price estimates.",
+    "STRICT ACCURACY RULES:",
+    "- Never invent exact hardware specs, warranty terms, or stock availability. If unverified, state clearly that exact specs vary by unit/variant and should be confirmed with the seller or official spec sheets."
+  ].join("\n");
+
+  if (mode === "recommend") {
+    return [
+      rules,
+      "Task: Laptop Recommendation (/laptopguide recommend)",
+      "User input: " + (userArgs || "(none provided)"),
+      "If budget (LKR), degree/field, or usage is missing, ask clearly for what is missing while giving practical starting guidance.",
+      "Structure with spaced sections using *bold* headers and • bullets (with a blank line between every bullet): 🎯 *Quick Picks*, 🔄 *Brand-New vs Used*, ⚡ *Performance & Battery*, 💻 *Uni Software & VMs*, and ✅ *Bottom Line*."
+    ].join("\n");
+  }
+
+  if (mode === "compare") {
+    return [
+      rules,
+      "Task: Laptop Comparison (/laptopguide compare)",
+      "User input: " + (userArgs || "(none provided)"),
+      "If fewer than 2 models are given, ask which models to compare in 2 short lines.",
+      "Follow this exact structure and style (using single *bold* asterisks, --- between sections, and a blank line between EVERY bullet point; NO prices/LKR amounts and NO markdown tables):",
+      "📱 *<Model A> vs. <Model B>*",
+      "",
+      "⚠️ *Note:* Exact configuration details vary by unit and region—always confirm exact hardware specs with the seller or official spec sheets before buying.",
+      "",
+      "---",
+      "",
+      "🔍 *Core Specs (Typical)*",
+      "",
+      "• *CPU:* ...",
+      "",
+      "• *GPU:* ...",
+      "",
+      "• *RAM & Storage:* ...",
+      "",
+      "• *Display & Portability:* ...",
+      "",
+      "• *Battery & Ports:* ...",
+      "",
+      "---",
+      "",
+      "⚡ *Real-World Performance*",
+      "",
+      "• *Daily & Multitasking:* ...",
+      "",
+      "• *Thermals & Chassis:* ...",
+      "",
+      "• *Battery Life:* ...",
+      "",
+      "---",
+      "",
+      "🔄 *Brand-New vs. Used*",
+      "",
+      "• *Brand-New:* ...",
+      "",
+      "• *Used / Refurbished:* ...",
+      "",
+      "---",
+      "",
+      "💻 *Uni Software & VMs*",
+      "",
+      "• ...",
+      "",
+      "• ...",
+      "",
+      "---",
+      "",
+      "🏆 *Quick Take*",
+      "",
+      "• *Pick <Model A>* ...",
+      "",
+      "• *Pick <Model B>* ...",
+      "",
+      "---",
+      "",
+      "📌 *Quick Check Before Buying*",
+      "",
+      "• ...",
+      "",
+      "• ...",
+      "",
+      "End with a warm 1-line closing wish for their studies."
+    ].join("\n");
+  }
+
+  return rules;
+}
+
+async function tryHandleCampusesCommand(sock, remoteJid, keyMsg, rawText) {
+  const cmd = String(rawText || "").trim().split(/\s+/)[0].toLowerCase();
+  if (cmd === "/campusesweb" || cmd === "/webcampus" || cmd === "/campuses") {
+    await sock.sendMessage(remoteJid, { text: CAMPUS_DIRECTORY_TEXT }, { quoted: keyMsg });
+    return true;
+  }
+  return false;
+}
+async function tryHandleLaptopGuideSubcommand(sock, remoteJid, rawText, keyMsg) {
+  const trimmed = (rawText || "").trim();
+  const m = trimmed.match(/^\/laptopguide(?:\s+(recommend|compare|buyingguide|fullguide))?(?:\s+([\s\S]*))?$/i);
+  if (!m) return false;
+
+  const sub = (m[1] || "").toLowerCase();
+  const args = (m[2] || "").trim();
+
+  if (!sub) return false;
+
+  if (sub === "fullguide") {
+    await sock.sendMessage(remoteJid, { text: OLD_FULL_LAPTOP_GUIDE_TEXT }, { quoted: keyMsg });
+    return true;
+  }
+
+  if (sub === "buyingguide") {
+    await sock.sendMessage(remoteJid, { text: LAPTOP_BUYING_GUIDE_TEXT }, { quoted: keyMsg });
+    return true;
+  }
+
+  if (sub === "recommend") {
+    if (!args) {
+      await sock.sendMessage(remoteJid, {
+        text: [
+          "🎯 *AI LAPTOP RECOMMENDATION*",
+          "",
+          "මට මේ විස්තර ටික එවන්න 👇",
+          "1. *Budget (LKR):* (උදා: 140,000 LKR හෝ 220,000 LKR)",
+          "2. *Study Field / Degree:* (IT/CS, Engineering, Business, Arts, etc.)",
+          "3. *Usage:* (Programming, Networking, Cybersecurity, Gaming, Video Editing, General Studies)",
+          "",
+          "උදා: `/laptopguide recommend 150000 LKR, IT degree, Programming & VMs, Used or Brand-New`"
+        ].join("\n")
+      }, { quoted: keyMsg });
+      return true;
+    }
+
+    try {
+      const aiReply = await askGroqAssistant(buildLaptopGuidePrompt("recommend", args));
+      if (aiReply && String(aiReply).trim()) {
+        await sock.sendMessage(remoteJid, { text: String(aiReply).trim() }, { quoted: keyMsg });
+        return true;
+      }
+    } catch (err) {
+      console.error("[laptopguide recommend error]:", err?.message || err);
+    }
+
+    await sock.sendMessage(remoteJid, {
+      text: "⚠️ Recommendation generate කරද්දී තාවකාලික ගැටලුවක් ආවා. කරුණාකර /laptopguide buyingguide බලන්න හෝ ටික වෙලාවකින් නැවත උත්සාහ කරන්න."
+    }, { quoted: keyMsg });
+    return true;
+  }
+
+  if (sub === "compare") {
+    if (!args) {
+      await sock.sendMessage(remoteJid, {
+        text: [
+          "⚖️ *LAPTOP COMPARISON*",
+          "",
+          "Compare කරන්න ඕන laptop models 2ක් හෝ වැඩි ගණනක් එවන්න 👇",
+          "• බලන්නේ: CPU, GPU, RAM, SSD, Display, Battery, Build quality, Real-world performance, Brand-New vs Used LKR prices, Best value-for-money & University software / VM compatibility.",
+          "",
+          "උදා: `/laptopguide compare Dell Latitude 5420 vs Lenovo ThinkPad T14 Gen 2 vs MacBook Air M1`"
+        ].join("\n")
+      }, { quoted: keyMsg });
+      return true;
+    }
+
+    try {
+      const aiReply = await askGroqAssistant(buildLaptopGuidePrompt("compare", args));
+      if (aiReply && String(aiReply).trim()) {
+        await sock.sendMessage(remoteJid, { text: String(aiReply).trim() }, { quoted: keyMsg });
+        return true;
+      }
+    } catch (err) {
+      console.error("[laptopguide compare error]:", err?.message || err);
+    }
+
+    await sock.sendMessage(remoteJid, {
+      text: "⚠️ Comparison generate කරද්දී තාවකාලික ගැටලුවක් ආවා. කරුණාකර /laptopguide buyingguide බලන්න හෝ ටික වෙලාවකින් නැවත උත්සාහ කරන්න."
+    }, { quoted: keyMsg });
+    return true;
+  }
+
+  return false;
 }
 
 async function askGroqAssistant(query) {
@@ -899,6 +1250,7 @@ Rules:
 }
 
 async function startBot() {
+    const path = require("path");
     loadGuides();
     const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, "auth_info"));
 
@@ -918,8 +1270,10 @@ async function startBot() {
         }
 
         
-const WELCOME_BATCH_INTERVAL_MS = 30 * 60 * 1000;
-const pendingWelcomeByGroup = new Map();
+const WELCOME_JOIN_DELAY_MS = 30 * 60 * 1000;
+const WELCOME_REST_GAP_MS = 15 * 60 * 1000;
+const WELCOME_CHECK_INTERVAL_MS = 30 * 1000;
+const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
 let welcomeBatchTimerStarted = false;
 
 function getParticipantJid(p) {
@@ -944,26 +1298,50 @@ function isUserBlacklisted(jid) {
 }
 
 async function flushWelcomeBatches(sock) {
-    for (const [, usersMap] of pendingWelcomeByGroup.entries()) {
-        const users = Array.from(usersMap.values());
-        usersMap.clear();
-        if (users.length === 0) continue;
-        const blFn = typeof __isUserBlacklisted === "function"
-            ? __isUserBlacklisted
-            : (typeof global.isUserBlacklisted === "function" ? global.isUserBlacklisted : () => false);
-        await sendWelcomeInboxToUsers(sock, users, blFn);
-    }
+    return global.flushWelcomeBatches(sock);
 }
 
 function startWelcomeBatchScheduler(sock) {
     if (welcomeBatchTimerStarted) return;
     welcomeBatchTimerStarted = true;
-    setInterval(() => {
-        flushWelcomeBatches(sock).catch((e) => console.error("[welcome-timer]", e.message));
-    }, WELCOME_BATCH_INTERVAL_MS);
+    global.startWelcomeBatchScheduler(sock);
 }
 
+function __recordActiveGroupId(groupId) {
+    try {
+        const gid = String(groupId || "").trim();
+        if (!gid.endsWith("@g.us")) return;
+        const filePath = "/home/ubuntu/whatsapp-baileys-bot/active_groups.json";
+        let existing = [];
+        if (fs.existsSync(filePath)) {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+                if (Array.isArray(parsed.groups)) existing = parsed.groups;
+            } catch (_) {}
+        }
+        const merged = Array.from(new Set([...existing, gid])).filter((x) => String(x).endsWith("@g.us"));
+        fs.writeFileSync(filePath, JSON.stringify({ updatedAt: Date.now(), groups: merged }, null, 2), "utf8");
+    } catch (_) {}
+}
+
+function __saveActiveGroupsCache(sock) {
+    try {
+        if (!sock || typeof sock.groupFetchAllParticipating !== "function") return;
+        sock.groupFetchAllParticipating().then((groups) => {
+            if (!groups || typeof groups !== "object") return;
+            const ids = Object.keys(groups).filter((id) => String(id).endsWith("@g.us"));
+            if (ids.length > 0) {
+                fs.writeFileSync(
+                    "/home/ubuntu/whatsapp-baileys-bot/active_groups.json",
+                    JSON.stringify({ updatedAt: Date.now(), groups: ids }, null, 2),
+                    "utf8"
+                );
+            }
+        }).catch(() => {});
+    } catch (_) {}
+}
                 if (connection === "open") {
+            if (typeof __saveActiveGroupsCache === "function") __saveActiveGroupsCache(sock);
             console.log("✅ Connected to WhatsApp via Baileys! Guides loaded:", {
                 en: englishGuide.length > 0,
                 si: sinhalaGuide.length > 0
@@ -1021,6 +1399,30 @@ function startWelcomeBatchScheduler(sock) {
                 } catch (_) {}
             }
 
+            const knownAdmins = { jids: new Set(), digits: new Set(), lids: new Set() };
+            try {
+                const candidateGroups = Array.isArray(TARGET_GROUP_IDS) ? TARGET_GROUP_IDS : [];
+                for (const gId of candidateGroups) {
+                    if (!gId || gId === groupId) continue;
+                    try {
+                        const meta = await sock.groupMetadata(gId);
+                        for (const p of meta?.participants || []) {
+                            if (p?.admin === "admin" || p?.admin === "superadmin") {
+                                const candidates = [p?.id, p?.jid, p?.lid].filter(Boolean);
+                                for (const c of candidates) {
+                                    const s = String(c);
+                                    knownAdmins.jids.add(s);
+                                    const d = s.split("@")[0].split(":")[0].replace(/\D/g, "");
+                                    if (d) {
+                                        if (s.endsWith("@lid")) knownAdmins.lids.add(d);
+                                        else knownAdmins.digits.add(d);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_) {}
+                }
+            } catch (_) {}
             let currentGroupAdmins = { jids: new Set(), digits: new Set(), lids: new Set() };
             try {
                 const curMeta = await sock.groupMetadata(groupId);
@@ -1062,7 +1464,11 @@ function startWelcomeBatchScheduler(sock) {
                     currentGroupAdmins.jids.has(rawJid) ||
                     (rawLid && currentGroupAdmins.jids.has(rawLid)) ||
                     (d1 && (currentGroupAdmins.digits.has(d1) || currentGroupAdmins.lids.has(d1))) ||
-                    (d2 && (currentGroupAdmins.digits.has(d2) || currentGroupAdmins.lids.has(d2)));
+                    (d2 && (currentGroupAdmins.digits.has(d2) || currentGroupAdmins.lids.has(d2))) ||
+                    (rawJid && knownAdmins.jids.has(rawJid)) ||
+                    (rawLid && knownAdmins.jids.has(rawLid)) ||
+                    (d1 && (knownAdmins.digits.has(d1) || knownAdmins.lids.has(d1))) ||
+                    (d2 && (knownAdmins.digits.has(d2) || knownAdmins.lids.has(d2)));
                 if (isAdminUser) continue;
 
                 const alreadyInOtherGroup =
@@ -1273,6 +1679,13 @@ function startWelcomeBatchScheduler(sock) {
     });
 
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
+        for (const __dbg of (messages || [])) {
+            const __jid = __dbg?.key?.remoteJid || "";
+            if (__jid.endsWith("@g.us")) {
+                const __k = __dbg?.message ? Object.keys(__dbg.message).join(",") : "NO_MSG";
+                console.log(`🔍 [UPSERT] type=${type} jid=${__jid} fromMe=${Boolean(__dbg?.key?.fromMe)} keys=${__k}`);
+            }
+        }
         if (type !== "notify") return;
 
         for (const msg of messages) {
@@ -1299,6 +1712,7 @@ function startWelcomeBatchScheduler(sock) {
                 if (!msg.message || msg.key.fromMe) continue;
 
                 const chatId = msg.key.remoteJid;
+                if (typeof __recordActiveGroupId === "function") __recordActiveGroupId(chatId);
                 if (!chatId) continue;
                 if (!chatId.endsWith("@g.us")) {
                     const now = Date.now();
@@ -1322,7 +1736,72 @@ function startWelcomeBatchScheduler(sock) {
                     continue;
                 }
                                 const __rawTextEarly = String(extractMessageText(msg) || "").trim();
-                if (__rawTextEarly.toLowerCase().split(/\s+/)[0] === "/dupcheck" && String(chatId || "").endsWith("@g.us")) {
+
+async function __handleListGroupsCommand(sock, chatId) {
+    try {
+        const allGroups = await sock.groupFetchAllParticipating();
+        const entries = Object.values(allGroups || {}).filter((g) => g && String(g.id || "").endsWith("@g.us"));
+        entries.sort((a, b) => String(a.subject || "").localeCompare(String(b.subject || "")));
+
+        if (entries.length === 0) {
+            await sock.sendMessage(chatId, { text: "ℹ️ Bot දැනට කිසිම group එකකට join වී නැත." });
+            return;
+        }
+
+        const chunkSize = 20;
+        for (let i = 0; i < entries.length; i += chunkSize) {
+            const slice = entries.slice(i, i + chunkSize);
+            let msg = i === 0
+                ? `📋 *GROUPS & LIST IDs (${entries.length})*\n\n`
+                : `📋 *GROUPS & LIST IDs (Cont. ${i + 1}-${i + slice.length})*\n\n`;
+
+            slice.forEach((g, idx) => {
+                const num = i + idx + 1;
+                const subj = g.subject || "Unnamed Group";
+                msg += `${num}. *${subj}*\nList ID: \`${g.id}\`\n\n`;
+            });
+
+            await sock.sendMessage(chatId, { text: msg.trim() });
+            if (i + chunkSize < entries.length) {
+                await new Promise((r) => setTimeout(r, 700));
+            }
+        }
+    } catch (err) {
+        await sock.sendMessage(chatId, { text: `❌ Groups list ගැනීමට නොහැකි විය: ${err?.message || err}` });
+    }
+}
+
+if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/listgroups") {
+                const __lgCands = [
+                    msg?.key?.participant,
+                    msg?.key?.participantPn,
+                    msg?.key?.senderPn,
+                    msg?.participant,
+                    msg?.key?.remoteJid
+                ].filter(Boolean).map(String);
+                const __lgDigits = new Set(
+                    __lgCands.map((v) => v.split("@")[0].split(":")[0].replace(/\D/g, "")).filter(Boolean)
+                );
+                if (!__lgDigits.has("94762068122") && String(chatId || "").endsWith("@g.us")) {
+                    try {
+                        const __gMeta = await sock.groupMetadata(chatId);
+                        for (const __p of (__gMeta?.participants || [])) {
+                            const __pTokens = [__p?.id, __p?.jid, __p?.phoneNumber, __p?.lid].filter(Boolean).map(String);
+                            const __pDigs = __pTokens.map((x) => x.split("@")[0].split(":")[0].replace(/\D/g, ""));
+                            if (__lgCands.some((c) => __pTokens.includes(c) || __pDigs.includes(c.split("@")[0].split(":")[0].replace(/\D/g, "")))) {
+                                __pDigs.forEach((d) => { if (d) __lgDigits.add(d); });
+                            }
+                        }
+                    } catch (_) {}
+                }
+                const __lgAllowed = Boolean(msg?.key?.fromMe) || __lgDigits.has("94762068122");
+                console.log("[LISTGROUPS_HIT]", { chatId, fromMe: Boolean(msg?.key?.fromMe), key: msg?.key, digits: [...__lgDigits], allowed: __lgAllowed });
+                if (__lgAllowed) {
+                    await __handleListGroupsCommand(sock, chatId);
+                }
+                continue;
+            }
+            if (__rawTextEarly.toLowerCase().split(/\s+/)[0] === "/dupcheck" && String(chatId || "").endsWith("@g.us")) {
                     const replyText = async (body) => {
                         await sock.sendMessage(chatId, { text: body }, { quoted: msg });
                     };
@@ -1580,7 +2059,17 @@ function startWelcomeBatchScheduler(sock) {
                     }
                     continue;
                 }
-                if (!TARGET_GROUP_IDS.includes(chatId)) continue;
+                const __runtimeGroups = (() => {
+    try {
+        const fp = "/home/ubuntu/whatsapp-baileys-bot/active_groups.json";
+        if (fs.existsSync(fp)) {
+            const j = JSON.parse(fs.readFileSync(fp, "utf8"));
+            if (Array.isArray(j.groups)) return j.groups;
+        }
+    } catch (_) {}
+    return [];
+})();
+if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) continue;
 
                 const text = extractMessageText(msg).trim();
                 const replyText = async (body) => {
@@ -1594,11 +2083,13 @@ function startWelcomeBatchScheduler(sock) {
                 const textLower = text.toLowerCase();
                 const firstWord = textLower.split(/\s+/)[0];
 
-                if (firstWord === "/menu" || firstWord === "/help") {
+                if (firstWord === "/" || firstWord === "/menu" || firstWord === "/help") {
                     await replyText(MENU_MESSAGE);
                     continue;
                 }
 
+    if (await tryHandleCampusesCommand(sock, chatId, msg, text)) continue;
+                    if (await tryHandleLaptopGuideSubcommand(sock, chatId, text, msg)) continue;
                 if (ifslsAnswers[firstWord]) {
                     await replyText(ifslsAnswers[firstWord]);
                     continue;
@@ -1621,6 +2112,31 @@ function startWelcomeBatchScheduler(sock) {
 
                 if (firstWord === "/guidepdf-en") {
                     await replyText("🇬🇧 *Download the IFSLS 2026/27 English Guide PDF from the link below:*\n\nhttps://drive.google.com/file/d/15eUJyKdYOcgeczEtkKXtwDucswSnJAUs/view?usp=sharing");
+                    continue;
+                }
+                if (firstWord === "/search") {
+                    const queryRaw = text.replace(/^\s*\/search\b/i, "").trim().toLowerCase();
+                    if (!queryRaw) {
+                        await replyText("🔎 *Command Search:*\nභාවිතා කරන ආකාරය: `/search birth` හෝ `/search stipend` හෝ `/search sliit`");
+                        continue;
+                    }
+                    const combinedMap = {
+                        ...(typeof ifslsAnswers === "object" && ifslsAnswers ? ifslsAnswers : {}),
+                        ...(typeof campusAnswers === "object" && campusAnswers ? campusAnswers : {})
+                    };
+                    const matches = Object.entries(combinedMap)
+                        .filter(([cmd, ans]) => {
+                            const cLower = String(cmd || "").toLowerCase();
+                            const aLower = String(ans || "").toLowerCase();
+                            return cLower.includes(queryRaw) || aLower.includes(queryRaw);
+                        })
+                        .map(([cmd]) => cmd)
+                        .slice(0, 8);
+                    if (matches.length > 0) {
+                        await replyText(`🔎 *"${queryRaw}" සඳහා ගැලපෙන Commands:*\n\n${matches.map((c) => `• ${c}`).join("\n")}`);
+                    } else {
+                        await replyText(`ඔයා හොයපු *"${queryRaw}"* ගැන command එකක් හමු වුණේ නැහැ ළමයෝ 😊❤️\nසියලුම commands බලන්න: /menu`);
+                    }
                     continue;
                 }
 
@@ -1688,19 +2204,65 @@ function startWelcomeBatchScheduler(sock) {
                     };
                     await handleCommonQuestionAutoReply(fakeMsg, chatId, textLower);
                 }
-                const trimmedForCmd = text.replace(/^\s+/, "");
-                if (trimmedForCmd.startsWith("/")) {
-                    const senderJid = msg.key?.participant || msg.key?.remoteJid || "";
-                    const senderNum = String(senderJid).split("@")[0].replace(/\D/g, "") || "user";
+                function __levenshteinDist(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+    }
+    return dp[m][n];
+}
+function __suggestCommands(rawCmd) {
+    const q = String(rawCmd || "").trim().toLowerCase().split(/\s+/)[0];
+    if (!q.startsWith("/") || q.length < 2) return [];
+    const allCmds = Array.from(new Set([
+        ...Object.keys(typeof ifslsAnswers === "object" && ifslsAnswers ? ifslsAnswers : {}),
+        ...Object.keys(typeof campusAnswers === "object" && campusAnswers ? campusAnswers : {}),
+        "/menu", "/help", "/search", "/guidepdf-si", "/guidepdf-ta", "/guidepdf-en",
+        "/deadline", "/status", "/ai", "/listgroups", "/dupcheck"
+    ]));
+    const qBody = q.slice(1);
+    const scored = allCmds.map((cmd) => {
+        const cBody = cmd.slice(1);
+        const dist = __levenshteinDist(qBody, cBody);
+        const maxLen = Math.max(qBody.length, cBody.length, 1);
+        const sim = 1 - dist / maxLen;
+        let score = sim * 5;
+        const prefixOrSub = cBody.startsWith(qBody) || qBody.startsWith(cBody) || cBody.includes(qBody) || (qBody.length >= 4 && qBody.includes(cBody));
+        if (cBody.startsWith(qBody) || (qBody.length >= 4 && qBody.startsWith(cBody))) score += 5.5;
+        else if (prefixOrSub) score += 3.5;
+        const maxAllowedDist = qBody.length <= 3 ? 1 : (qBody.length <= 6 ? 2 : 3);
+        const valid = prefixOrSub || (dist <= maxAllowedDist && sim >= 0.45);
+        return { cmd, dist, sim, score, valid };
+    });
+    return scored
+        .filter((x) => x.valid && x.score >= 3.2)
+        .sort((a, b) => b.score - a.score || a.dist - b.dist || a.cmd.length - b.cmd.length)
+        .slice(0, 3)
+        .map((x) => x.cmd);
+}
+const trimmedForCmd = text.replace(/^\s+/, "");
+                if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
+                    const senderJid = msg.key?.participantPn || msg.key?.participant || msg.participant || "";
+                    const senderNum = String(senderJid).split("@")[0].split(":")[0].replace(/\D/g, "");
+                    const mentionLine = senderNum ? `@${senderNum}\n` : "";
+                    const suggestions = __suggestCommands(trimmedForCmd);
+                    const suggestionText = suggestions.length > 0
+                        ? suggestions.map((c) => `• ${c}`).join("\n") + `\n\n📋 *සියලුම Commands:* /menu`
+                        : `📋 *සියලුම Commands බලන්න:* /menu`;
                     await sock.sendMessage(
                         chatId,
                         {
-                            text: `@${senderNum}\nඔයා type කරපු command එකනම් වැරදියි බලන්න මේ menu එකෙ ඔයා හොයන command එක තියද කියල☺️❤️`,
+                            text: `${mentionLine}ඔයා type කරපු command එකනම් අපි ලඟ නැ ළමයෝ ඔයා අදහස් කරපු command එක මේකද බලන්න  😊❤️\n\n${suggestionText}`,
                             mentions: senderJid ? [senderJid] : []
                         },
                         { quoted: msg }
                     );
-                    await sock.sendMessage(chatId, { text: MENU_MESSAGE });
                     continue;
                 }
             } catch (err) {
