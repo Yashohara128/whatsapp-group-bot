@@ -501,9 +501,6 @@ async function buildCutoffReply(rawArgs) {
 async function handleCutoffFeature(msg) {
   const targetChatId = typeof chatId !== "undefined" ? chatId : (typeof jid !== "undefined" ? jid : null);
   if (targetChatId && targetChatId.endsWith("@g.us") && !ALLOWED_CUTOFF_INTAKE12_JIDS.has(targetChatId)) {
-    if (typeof sock !== "undefined" && sock && typeof sock.sendMessage === "function") {
-      await sock.sendMessage(targetChatId, { text: CUTOFF_INTAKE12_ONLY_MSG });
-    }
     return true;
   }
   const raw = (msg.body || "").trim();
