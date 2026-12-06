@@ -2259,6 +2259,14 @@ function __suggestCommands(rawCmd) {
 }
 const trimmedForCmd = text.replace(/^\s+/, "");
                 if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
+
+                const __cmdToken = trimmedForCmd.trim().split(/\s+/)[0].toLowerCase();
+                if (__cmdToken === "/cutoff" || __cmdToken === "/zcheck") {
+                    if (typeof chatId === "string" && chatId.endsWith("@g.us") && !new Set(["120363432175899527@g.us", "120363432480567113@g.us"]).has(chatId)) {
+                        continue;
+                    }
+                }
+
                     const senderJid = msg.key?.participantPn || msg.key?.participant || msg.participant || "";
                     const senderNum = String(senderJid).split("@")[0].split(":")[0].replace(/\D/g, "");
                     const mentionLine = senderNum ? `@${senderNum}\n` : "";
