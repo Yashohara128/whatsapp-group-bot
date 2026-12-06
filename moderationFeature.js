@@ -289,22 +289,40 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
         return true;
     }
 
-    // 0.2 Anti-flood protection (4+ messages within 5 seconds -> delete + warn)
-    const floodNow = Date.now();
-    const floodKey = `${groupId}_${senderJid}`;
-    const recentFlood = (floodWarningTracker.get(floodKey) || []).filter((ts) => floodNow - ts < 5000);
-    recentFlood.push(floodNow);
-    floodWarningTracker.set(floodKey, recentFlood);
-    if (recentFlood.length >= 4) {
-        floodWarningTracker.set(floodKey, []);
-        await tryDeleteMessage(sock, groupId, msg);
-        await sock.sendMessage(groupId, {
-            text: `⚠️ @${senderNum}, එකදිගට messages Flood කරන්න එපා! කරුණාකර සෙමින් message කරන්න.`,
-            mentions: senderJid ? [senderJid] : []
-        });
-        return true;
+    // 0.2 Anti-flood protection (6+ messages within 6 seconds + 90s per-user cooldown)
+    const hasRealPayload = Boolean(
+        (text && String(text).trim().length > 0) ||
+        (msg && msg.message && (
+            msg.message.imageMessage ||
+            msg.message.videoMessage ||
+            msg.message.audioMessage ||
+            msg.message.documentMessage ||
+            msg.message.stickerMessage ||
+            msg.message.extendedTextMessage ||
+            msg.message.conversation
+        ))
+    );
+    if (hasRealPayload) {
+        const floodNow = Date.now();
+        const floodKey = `${groupId}_${senderJid}`;
+        const recentFlood = (floodWarningTracker.get(floodKey) || []).filter((ts) => floodNow - ts < 6000);
+        recentFlood.push(floodNow);
+        floodWarningTracker.set(floodKey, recentFlood);
+        if (recentFlood.length >= 6) {
+            floodWarningTracker.set(floodKey, []);
+            global.__ifslsFloodWarnCd = global.__ifslsFloodWarnCd || new Map();
+            const lastWarnAt = global.__ifslsFloodWarnCd.get(floodKey) || 0;
+            if (floodNow - lastWarnAt >= 90000) {
+                global.__ifslsFloodWarnCd.set(floodKey, floodNow);
+                await tryDeleteMessage(sock, groupId, msg);
+                await sock.sendMessage(groupId, {
+                    text: `⚠️ @${senderNum}, එකදිගට messages Flood කරන්න එපා! කරුණාකර සෙමින් message කරන්න.`,
+                    mentions: senderJid ? [senderJid] : []
+                });
+            }
+            return true;
+        }
     }
-
     // 1. Sticker / GIF warning
     if (isStickerOrGifMessage(msg)) {
         const key = `${groupId}_${senderJid}`;
