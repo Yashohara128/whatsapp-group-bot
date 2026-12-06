@@ -2291,7 +2291,30 @@ function __suggestCommands(rawCmd) {
         .slice(0, 3)
         .map((x) => x.cmd);
 }
-const trimmedForCmd = text.replace(/^\s+/, "");
+
+                const __twTrimmed = text.replace(/^\s+/, "");
+                if (/^\/testwelcome(?:\s+|$)/i.test(__twTrimmed)) {
+                    const rawArg = __twTrimmed.replace(/^\/testwelcome\s*/i, "").trim();
+                    let digits = rawArg.replace(/\D/g, "");
+                    if (digits.length === 10 && digits.startsWith("0")) {
+                        digits = "94" + digits.slice(1);
+                    }
+                    if (!digits || digits.length < 9) {
+                        await sock.sendMessage(chatId, { text: "⚠️ Usage: /testwelcome 0762068122" }, { quoted: msg });
+                        continue;
+                    }
+                    const targetSwNet = digits + "@s.whatsapp.net";
+                    await sendWelcomeInboxToUsers(sock, [{
+                        jid: targetSwNet,
+                        phoneNumber: digits,
+                        digits: digits,
+                        groupId: chatId.endsWith("@g.us") ? chatId : null
+                    }], null);
+                    await sock.sendMessage(chatId, { text: "✅ Test welcome DM triggered for: " + targetSwNet }, { quoted: msg });
+                    continue;
+                }
+
+                const trimmedForCmd = text.replace(/^\s+/, "");
                 if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
 
                 const __cmdToken = trimmedForCmd.trim().split(/\s+/)[0].toLowerCase();
