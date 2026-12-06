@@ -217,6 +217,37 @@ async function resolveWelcomeIdentity(sock, u, targetJid) {
     return { userName, phoneDigits, fallbackDigits, mentionJid };
 }
 
+
+function extractPhoneDigitsFromWelcome(u, identity, targetJid) {
+  const candidates = [
+    identity && identity.phoneDigits,
+    identity && identity.fallbackDigits,
+    identity && identity.mentionJid,
+    identity && identity.phoneJid,
+    u && u.phoneNumber,
+    u && u.phoneDigits,
+    u && u.digits,
+    u && u.pn,
+    u && u.jid,
+    targetJid
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const str = String(raw);
+    if (str.endsWith("@lid")) continue;
+    const head = str.split("@")[0].split(":")[0];
+    let d = head.replace(/\D/g, "");
+    if (!d) continue;
+    if (d.length === 10 && d.startsWith("0")) {
+      d = "94" + d.slice(1);
+    }
+    if (d.length >= 9 && d.length <= 15) {
+      return d;
+    }
+  }
+  return null;
+}
+
 async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
     sock = global.__welcomeSock || sock;
     const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
