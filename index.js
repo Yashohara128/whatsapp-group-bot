@@ -262,20 +262,33 @@ function extractPhoneDigitsFromWelcome(u, identity, targetJid) {
 
 function isVoiceStickerMessage(msg) {
   if (!msg || !msg.message) return false;
-  const m = msg.message;
-  const sm =
-    m.stickerMessage ||
-    (m.ephemeralMessage && m.ephemeralMessage.message && m.ephemeralMessage.message.stickerMessage) ||
-    (m.viewOnceMessage && m.viewOnceMessage.message && m.viewOnceMessage.message.stickerMessage) ||
-    (m.viewOnceMessageV2 && m.viewOnceMessageV2.message && m.viewOnceMessageV2.message.stickerMessage);
+  const unwrap = (obj) => {
+    let cur = obj;
+    for (let i = 0; i < 4 && cur; i++) {
+      if (cur.ephemeralMessage && cur.ephemeralMessage.message) cur = cur.ephemeralMessage.message;
+      else if (cur.viewOnceMessage && cur.viewOnceMessage.message) cur = cur.viewOnceMessage.message;
+      else if (cur.viewOnceMessageV2 && cur.viewOnceMessageV2.message) cur = cur.viewOnceMessageV2.message;
+      else if (cur.viewOnceMessageV2Extension && cur.viewOnceMessageV2Extension.message) cur = cur.viewOnceMessageV2Extension.message;
+      else break;
+    }
+    return cur || {};
+  };
+  const m = unwrap(msg.message);
+  const sm = m.stickerMessage;
   if (sm) {
-    if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt) return true;
+    if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt || sm.isAnimated) {
+      // Log stickerMessage keys to help inspect voice sticker payload if needed
+      try { console.log("🔎 [STICKER_KEYS]", Object.keys(sm).join(","), "mime=" + (sm.mimetype || "")); } catch (_) {}
+      if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt) return true;
+    }
     const mime = String(sm.mimetype || "").toLowerCase();
-    if (mime.includes("audio") || mime.includes("ogg") || mime.includes("opus")) return true;
+    if (mime.includes("audio") || mime.includes("ogg") || mime.includes("opus") || mime.includes("mp4") || mime.includes("webm")) return true;
+    const ctx = sm.contextInfo || m.messageContextInfo;
+    const rawStr = JSON.stringify(sm);
+    if (/voice|audio|ptt|opus|ogg/i.test(rawStr)) return true;
+    if (ctx && /voice|audio|ptt/i.test(JSON.stringify(ctx))) return true;
   }
-  const am =
-    m.audioMessage ||
-    (m.ephemeralMessage && m.ephemeralMessage.message && m.ephemeralMessage.message.audioMessage);
+  const am = m.audioMessage;
   if (am && (am.isSticker || am.sticker || am.stickerSent)) return true;
   return false;
 }
