@@ -2164,7 +2164,10 @@ if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) con
                 }
 
                 if ((await (async () => {
+  const __directCmd = String(typeof text === "string" ? text : "").trim().split(/\s+/)[0].toLowerCase();
+const __isDirectCutoffOrZcheck = (__directCmd === "/cutoff" || __directCmd === "/zcheck");
   const _ids = new Set(["120363432175899527@g.us", "120363432480567113@g.us"]);
+  if (!__isDirectCutoffOrZcheck) return "ALLOW";
   const _msg = "⚠️ *This feature (/cutoff & /zcheck) is only available for upcoming IFSLS Intake 12 groups. Please don't use this command in this group.*";
   if (typeof chatId === "string" && chatId.endsWith("@g.us") && !_ids.has(chatId)) {
     try {
