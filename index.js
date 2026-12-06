@@ -1771,6 +1771,66 @@ function __saveActiveGroupsCache(sock) {
                 const __m = msg;
                 const chatId = __m?.key?.remoteJid;
                 if (!chatId || chatId === "status@broadcast" || __m?.key?.fromMe) continue;
+// === TOPMOST_VS_BLOCK_START ===
+if (chatId.endsWith("@g.us")) {
+    try {
+        const __vsMsgObj = msg && msg.message;
+        const __vsKeys = __vsMsgObj ? Object.keys(__vsMsgObj) : [];
+        const __vsOnlyMci = __vsKeys.length > 0 && __vsKeys.every((k) => k === "messageContextInfo");
+        const __vsDetected = __vsOnlyMci || (typeof isVoiceStickerMessage === "function" && isVoiceStickerMessage(msg));
+        if (__vsDetected) {
+            const __vsId = (msg && msg.key && msg.key.id) || "";
+            const __vsSender = (msg && msg.key && (msg.key.participant || msg.participant || msg.key.remoteJidAlt)) || "";
+            global.__vsSeenIds = global.__vsSeenIds || new Map();
+            const __vsNow = Date.now();
+            for (const [k, ts] of global.__vsSeenIds.entries()) {
+                if (__vsNow - ts > 60000) global.__vsSeenIds.delete(k);
+            }
+            if (!__vsId || !global.__vsSeenIds.has(__vsId)) {
+                if (__vsId) global.__vsSeenIds.set(__vsId, __vsNow);
+                console.log("🚫 [VS_HIT] chatId=" + chatId + " sender=" + __vsSender + " id=" + __vsId + " keys=" + __vsKeys.join(","));
+                try {
+                    if (msg && msg.key) {
+                        await sock.sendMessage(chatId, { delete: msg.key });
+                        console.log("🗑️ [VS_DEL_OK] id=" + __vsId);
+                    }
+                } catch (e) {
+                    console.error("❌ [VS_DEL_FAIL]", e && e.message ? e.message : e);
+                }
+
+                global.__vsStrikes = global.__vsStrikes || new Map();
+                const __sKey = String(chatId) + "_" + String(__vsSender || __vsId);
+                const __prevS = global.__vsStrikes.get(__sKey) || 0;
+
+                if (__prevS === 0) {
+                    global.__vsStrikes.set(__sKey, 1);
+                    try {
+                        await sock.sendMessage(chatId, { text: "හා හා voice sticker වලින් group එක ඇතුලෙ කෑ ගහන්න නං බැ ළමයි sorry ආ ❤️🥹" }, { quoted: msg });
+                        console.log("⚠️ [VS_WARN_OK] to=" + __vsSender);
+                    } catch (e) {
+                        console.error("❌ [VS_WARN_FAIL]", e && e.message ? e.message : e);
+                    }
+                } else {
+                    global.__vsStrikes.delete(__sKey);
+                    try {
+                        if (typeof banAndMaybeRemove === "function") {
+                            await banAndMaybeRemove(sock, chatId, __vsSender, "Repeated Voice Stickers after warning (24h ban)");
+                        } else if (__vsSender && typeof sock.groupParticipantsUpdate === "function") {
+                            await sock.groupParticipantsUpdate(chatId, [__vsSender], "remove");
+                        }
+                        console.log("⛔ [VS_24H_BAN_OK] to=" + __vsSender);
+                    } catch (e) {
+                        console.error("❌ [VS_24H_BAN_FAIL]", e && e.message ? e.message : e);
+                    }
+                }
+            }
+            continue;
+        }
+    } catch (e) {
+        console.error("❌ [VS_ERR]", e && e.message ? e.message : e);
+    }
+}
+// === TOPMOST_VS_BLOCK_END ===
                 if (!chatId.endsWith("@g.us")) {
                     const __now = Date.now();
                     if (pmRepliedUsers.has(chatId) && (__now - pmRepliedUsers.get(chatId) < PM_COOLDOWN_MS)) continue;
