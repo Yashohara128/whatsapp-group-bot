@@ -2381,6 +2381,18 @@ function __suggestCommands(rawCmd) {
                     continue;
                 }
 
+                
+                if (chatId === "120363431402119738@g.us" && !msg.key?.fromMe && msg.message) {
+                    const topKeys = Object.keys(msg.message || {});
+                    const mci = msg.message?.messageContextInfo;
+                    const mciKeys = mci ? Object.keys(mci) : [];
+                    const sm = msg.message?.stickerMessage;
+                    const smKeys = sm ? Object.keys(sm) : [];
+                    if (topKeys.length <= 2 || smKeys.length > 0) {
+                        console.log("🧪 [TEST_VS_INSPECT] topKeys=" + topKeys.join(",") + " mciKeys=" + mciKeys.join(",") + " smKeys=" + smKeys.join(","));
+                    }
+                }
+
                 const trimmedForCmd = text.replace(/^\s+/, "");
                 if (trimmedForCmd.startsWith("/") && trimmedForCmd.length > 1) {
 
