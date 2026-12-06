@@ -1,3 +1,14 @@
+function randomBetweenMs(minMs, maxMs) {
+  return Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
+}
+
+function getRandomWelcomeJoinDelayMs() {
+  return randomBetweenMs(15 * 60 * 1000, 25 * 60 * 1000);
+}
+function getRandomWelcomeRestGapMs() {
+  return randomBetweenMs(12 * 60 * 1000, 20 * 60 * 1000);
+}
+
 const fs = require("fs");
 const path = require("path");
 
@@ -317,8 +328,8 @@ if (typeof startWelcomeBatchScheduler === "function") {
 }
 
 
-const WELCOME_JOIN_DELAY_MS = 30 * 60 * 1000;
-const WELCOME_REST_GAP_MS = 15 * 60 * 1000;
+const WELCOME_JOIN_DELAY_MS = getRandomWelcomeJoinDelayMs();
+const WELCOME_REST_GAP_MS = getRandomWelcomeRestGapMs();
 const WELCOME_CHECK_INTERVAL_MS = 30 * 1000;
 global.pendingWelcomeByGroup = global.pendingWelcomeByGroup || new Map();
 const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
@@ -353,7 +364,7 @@ async function flushWelcomeBatches(sock) {
         return;
     }
     const now = Date.now();
-    if (now - (global.__lastWelcomeSentAt || 0) < WELCOME_REST_GAP_MS) {
+    if (now - (global.__lastWelcomeSentAt || 0) < getRandomWelcomeRestGapMs()) {
         return;
     }
 
@@ -367,9 +378,9 @@ async function flushWelcomeBatches(sock) {
         for (const [userKey, userObj] of Array.from(usersMap.entries())) {
             const joinedAt = (userObj && typeof userObj.joinedAt === "number")
                 ? userObj.joinedAt
-                : (now - WELCOME_JOIN_DELAY_MS);
+                : (now - getRandomWelcomeJoinDelayMs());
 
-            if (now - joinedAt < WELCOME_JOIN_DELAY_MS) {
+            if (now - joinedAt < getRandomWelcomeJoinDelayMs()) {
                 continue;
             }
 
@@ -1301,8 +1312,8 @@ async function startBot() {
         }
 
         
-const WELCOME_JOIN_DELAY_MS = 30 * 60 * 1000;
-const WELCOME_REST_GAP_MS = 15 * 60 * 1000;
+const WELCOME_JOIN_DELAY_MS = getRandomWelcomeJoinDelayMs();
+const WELCOME_REST_GAP_MS = getRandomWelcomeRestGapMs();
 const WELCOME_CHECK_INTERVAL_MS = 30 * 1000;
 const pendingWelcomeByGroup = global.pendingWelcomeByGroup;
 let welcomeBatchTimerStarted = false;
