@@ -259,6 +259,27 @@ function extractPhoneDigitsFromWelcome(u, identity, targetJid) {
   return null;
 }
 
+
+function isVoiceStickerMessage(msg) {
+  if (!msg || !msg.message) return false;
+  const m = msg.message;
+  const sm =
+    m.stickerMessage ||
+    (m.ephemeralMessage && m.ephemeralMessage.message && m.ephemeralMessage.message.stickerMessage) ||
+    (m.viewOnceMessage && m.viewOnceMessage.message && m.viewOnceMessage.message.stickerMessage) ||
+    (m.viewOnceMessageV2 && m.viewOnceMessageV2.message && m.viewOnceMessageV2.message.stickerMessage);
+  if (sm) {
+    if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt) return true;
+    const mime = String(sm.mimetype || "").toLowerCase();
+    if (mime.includes("audio") || mime.includes("ogg") || mime.includes("opus")) return true;
+  }
+  const am =
+    m.audioMessage ||
+    (m.ephemeralMessage && m.ephemeralMessage.message && m.ephemeralMessage.message.audioMessage);
+  if (am && (am.isSticker || am.sticker || am.stickerSent)) return true;
+  return false;
+}
+
 async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
     sock = global.__welcomeSock || sock;
     const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
