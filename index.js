@@ -2163,7 +2163,18 @@ if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) con
                     continue;
                 }
 
-                if ((await enforceCutoffIntake12Access(sock, chatId, typeof replyText === "function" ? replyText : null) ? await handleCutoffFeature({ body: text, reply: replyText }) : false)) {
+                if ((await (async () => {
+  const _ids = new Set(["120363432175899527@g.us", "120363432480567113@g.us"]);
+  const _msg = "⚠️ *This feature (/cutoff & /zcheck) is only available for upcoming IFSLS Intake 12 groups. Please don't use this command in this group.*";
+  if (typeof chatId === "string" && chatId.endsWith("@g.us") && !_ids.has(chatId)) {
+    try {
+      if (typeof replyText === "function") await replyText(_msg);
+      else if (typeof sock !== "undefined" && sock?.sendMessage) await sock.sendMessage(chatId, { text: _msg });
+    } catch (_) {}
+    return false;
+  }
+  return true;
+})() ? await handleCutoffFeature({ body: text, reply: replyText }) : false)) {
                     continue;
                 }
 
