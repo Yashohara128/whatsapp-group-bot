@@ -389,8 +389,8 @@ const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./mode
 
 // === INTAKE 12 SINGLE-GROUP RULE (NON-ADMIN ONLY) ===
 const INTAKE_12_GROUP_IDS = [
-    "120363432175899527@g.us",
-    "120363432480567113@g.us",
+  "120363432175899527@g.us",
+  "120363432480567113@g.us"
 ];
 
 function __extractDigitsList(ids) {
@@ -2163,7 +2163,7 @@ if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) con
                     continue;
                 }
 
-                if (await handleCutoffFeature({ body: text, reply: replyText })) {
+                if ((await enforceCutoffIntake12Access(sock, chatId, typeof replyText === "function" ? replyText : null) ? await handleCutoffFeature({ body: text, reply: replyText }) : false)) {
                     continue;
                 }
 

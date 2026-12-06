@@ -1,3 +1,11 @@
+
+const ALLOWED_CUTOFF_INTAKE12_JIDS = new Set([
+  "120363432175899527@g.us",
+  "120363432480567113@g.us"
+]);
+const CUTOFF_INTAKE12_ONLY_MSG =
+  "⚠️ *This feature (/cutoff & /zcheck) is only available for upcoming IFSLS Intake 12 groups. Please don't use this command in this group.*";
+
 const DEFAULT_SHEET_CSV_URL =
   "https://docs.google.com/spreadsheets/d/1rjCnH2ShBhf4Ze8QmXzu4jmBVCt-t6QT1_AjMxHcV1Y/gviz/tq?tqx=out:csv&sheet=Form%20Responses%201";
 
@@ -491,6 +499,13 @@ async function buildCutoffReply(rawArgs) {
 }
 
 async function handleCutoffFeature(msg) {
+  const targetChatId = typeof chatId !== "undefined" ? chatId : (typeof jid !== "undefined" ? jid : null);
+  if (targetChatId && targetChatId.endsWith("@g.us") && !ALLOWED_CUTOFF_INTAKE12_JIDS.has(targetChatId)) {
+    if (typeof sock !== "undefined" && sock && typeof sock.sendMessage === "function") {
+      await sock.sendMessage(targetChatId, { text: CUTOFF_INTAKE12_ONLY_MSG });
+    }
+    return true;
+  }
   const raw = (msg.body || "").trim();
   const lower = raw.toLowerCase();
 
