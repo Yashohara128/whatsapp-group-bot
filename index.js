@@ -264,7 +264,7 @@ function isVoiceStickerMessage(msg) {
   if (!msg || !msg.message) return false;
   const unwrap = (obj) => {
     let cur = obj;
-    for (let i = 0; i < 4 && cur; i++) {
+    for (let i = 0; i < 5 && cur; i++) {
       if (cur.ephemeralMessage && cur.ephemeralMessage.message) cur = cur.ephemeralMessage.message;
       else if (cur.viewOnceMessage && cur.viewOnceMessage.message) cur = cur.viewOnceMessage.message;
       else if (cur.viewOnceMessageV2 && cur.viewOnceMessageV2.message) cur = cur.viewOnceMessageV2.message;
@@ -276,20 +276,23 @@ function isVoiceStickerMessage(msg) {
   const m = unwrap(msg.message);
   const sm = m.stickerMessage;
   if (sm) {
-    if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt || sm.isAnimated) {
-      // Log stickerMessage keys to help inspect voice sticker payload if needed
-      try { console.log("🔎 [STICKER_KEYS]", Object.keys(sm).join(","), "mime=" + (sm.mimetype || "")); } catch (_) {}
-      if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt) return true;
-    }
+    try { console.log("🔎 [STICKER_KEYS]", Object.keys(sm).join(","), "mime=" + (sm.mimetype || "")); } catch (_) {}
+    if (sm.isVoice || sm.voice || sm.hasAudio || sm.audio || sm.ptt) return true;
     const mime = String(sm.mimetype || "").toLowerCase();
     if (mime.includes("audio") || mime.includes("ogg") || mime.includes("opus") || mime.includes("mp4") || mime.includes("webm")) return true;
     const ctx = sm.contextInfo || m.messageContextInfo;
-    const rawStr = JSON.stringify(sm);
-    if (/voice|audio|ptt|opus|ogg/i.test(rawStr)) return true;
+    if (/voice|audio|ptt|opus|ogg/i.test(JSON.stringify(sm))) return true;
     if (ctx && /voice|audio|ptt/i.test(JSON.stringify(ctx))) return true;
   }
   const am = m.audioMessage;
   if (am && (am.isSticker || am.sticker || am.stickerSent)) return true;
+
+  // Check if messageContextInfo itself carries voice sticker metadata without top-level stickerMessage
+  const mci = m.messageContextInfo || (msg.message && msg.message.messageContextInfo);
+  if (mci) {
+    const mciStr = JSON.stringify(mci);
+    if (/voiceSticker|isVoiceSticker|voice_sticker/i.test(mciStr)) return true;
+  }
   return false;
 }
 
