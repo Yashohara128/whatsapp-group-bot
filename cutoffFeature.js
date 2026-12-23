@@ -1,4 +1,3 @@
-
 const ALLOWED_CUTOFF_INTAKE12_JIDS = new Set([
   "120363432175899527@g.us",
   "120363432480567113@g.us"
@@ -43,8 +42,11 @@ function splitCsvLine(line) {
 
 function toNumber(val) {
   if (val === undefined || val === null) return null;
-  const cleaned = String(val).replace(",", ".").trim();
+  let cleaned = String(val).replace(",", ".").trim();
   if (!cleaned || cleaned.toLowerCase() === "n/a") return null;
+  // Strip accidental trailing/leading letters like "0.3632M"
+  cleaned = cleaned.replace(/[^0-9.+-]/g, "");
+  if (!cleaned || cleaned === "." || cleaned === "-" || cleaned === "+") return null;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : null;
 }
@@ -53,6 +55,24 @@ function isYesValue(val) {
   if (!val) return false;
   const v = String(val).trim().toLowerCase();
   return v === "yes" || v === "y" || v === "true" || v === "1" || v.startsWith("yes");
+}
+
+function findBestFieldValue(headers, row, predicate, { allowYesNo = false } = {}) {
+  const matches = [];
+  for (let i = 0; i < headers.length; i++) {
+    if (!predicate(headers[i], i)) continue;
+    const raw = (row[i] || "").trim();
+    if (!raw || raw.toLowerCase() === "n/a") continue;
+    if (!allowYesNo && (raw.toLowerCase() === "yes" || raw.toLowerCase() === "no")) continue;
+    const isOld = headers[i].includes("old");
+    matches.push({ raw, isOld, i });
+  }
+
+  // Prefer non-old (latest) values first, then fallback to old columns
+  const fresh = matches.find((m) => !m.isOld);
+  if (fresh) return fresh.raw;
+  const old = matches.find((m) => m.isOld);
+  return old ? old.raw : "";
 }
 
 function calcZStats(zList) {
@@ -214,10 +234,6 @@ function buildCampusDegreeBlocks(rows, studentZ) {
 }
 
 function extractDegreeAndChoice(headers, row) {
-  const degreeCols = headers
-    .map((h, i) => (h.includes("degree") || h.includes("course") || h.includes("programme") ? i : -1))
-    .filter((i) => i !== -1);
-
   const firstChoiceFlagIdx = headers.findIndex(
     (h) =>
       h.includes("first choice") ||
@@ -228,10 +244,11 @@ function extractDegreeAndChoice(headers, row) {
   );
 
   const selectedDegree =
-    degreeCols
-      .map((colIdx) => (row[colIdx] || "").trim())
-      .find((val) => val.length > 0 && val.toLowerCase() !== "yes" && val.toLowerCase() !== "no") ||
-    "N/A";
+    findBestFieldValue(
+      headers,
+      row,
+      (h) => h.includes("degree") || h.includes("course") || h.includes("programme")
+    ) || "N/A";
 
   const flagRaw = firstChoiceFlagIdx >= 0 ? (row[firstChoiceFlagIdx] || "").trim() : "";
   const hasExplicitFlag = firstChoiceFlagIdx >= 0 && flagRaw.length > 0;
@@ -264,10 +281,6 @@ function csvToRecords(csvText) {
 
   const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
 
-  const idxStream = headers.findIndex((h) => h.includes("stream"));
-  const idxYear = headers.findIndex((h) => h.includes("year"));
-  const idxIntake = headers.findIndex((h) => h.includes("intake"));
-  const idxZ = headers.findIndex((h) => h.includes("z"));
   const idxCampus = headers.findIndex(
     (h) => h.includes("campus") || h.includes("institute") || h.includes("university")
   );
@@ -281,10 +294,14 @@ function csvToRecords(csvText) {
     const row = splitCsvLine(lines[i]);
 
     const { degree, isFirstChoice, hasExplicitFlag } = extractDegreeAndChoice(headers, row);
-    const stream = (idxStream >= 0 ? row[idxStream] : "").trim() || "N/A";
-    const year = (idxYear >= 0 ? row[idxYear] : "").trim() || "N/A";
-    const intake = (idxIntake >= 0 ? row[idxIntake] : "").trim() || "N/A";
-    const zScore = toNumber(idxZ >= 0 ? row[idxZ] : null);
+    const stream =
+      findBestFieldValue(headers, row, (h) => h.includes("stream")) || "N/A";
+    const year =
+      findBestFieldValue(headers, row, (h) => h.includes("year")) || "N/A";
+    const intake =
+      findBestFieldValue(headers, row, (h) => h.includes("intake")) || "N/A";
+    const zRaw = findBestFieldValue(headers, row, (h) => h.includes("z"));
+    const zScore = toNumber(zRaw);
     const campus = extractCampusLocation(row, idxCampus, idxLocation);
 
     const hasAnyData =
@@ -492,7 +509,7 @@ async function buildCutoffReply(rawArgs) {
   }
 
   sections.push(
-    "⚠️ _Live peer-submitted Google Sheet data. Always verify with official MOHE/IFSLS guidelines._"
+    "⚠️ _Combined Old + New peer-submitted Google Sheet data. Always verify with official MOHE/IFSLS guidelines._"
   );
 
   return sections.join("\n\n");
