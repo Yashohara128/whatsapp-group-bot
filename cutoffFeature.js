@@ -220,9 +220,9 @@ async function buildCutoffReply(query = "") {
     return [
       "🎓 *IFSLS Z-Score & Campus Cutoff Analytics*",
       "",
-      "• *By Campus:* `/cutoff sliit` or `/cutoff horizon`",
+      "• *By Campus:* `/cutoff sliit` or `/cutoff cinec`",
       "• *By Z-Score:* `/cutoff 1.5420` or `/zcheck 1.5420`",
-      "• *Campus + Z-Score:* `/cutoff horizon 1.5420`",
+      "• *Campus + Z-Score:* `/cutoff cinec 1.5420`",
       "",
       "⚠️ _Realtime peer-submitted data reference only; not an official cutoff._"
     ].join("\n");
