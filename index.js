@@ -49,7 +49,7 @@ async function resolveJoinPhoneNumber(sock, groupId, part) {
 
     if (groupId && sock?.groupMetadata) {
         try {
-            const meta = await sock.groupMetadata(groupId);
+            const meta = await Promise.race([sock.groupMetadata(groupId), new Promise((_, rej) => setTimeout(() => rej(new Error("META_TIMEOUT")), 2500))]);
             const found = (meta?.participants || []).find((m) => m.id === rawId || m.lid === rawId);
             if (found?.phoneNumber) {
                 const digits = String(found.phoneNumber).split("@")[0].replace(/\D/g, "");
@@ -77,7 +77,7 @@ async function handleNonSriLankanOnGroupAdd(sock, groupId, participants) {
             kickedSet.add(userId);
             try {
                 await sock.sendMessage(groupId, {
-                    text: `🌍 @${userId.split("@")[0]} (*${name}*) Sorry, only Sri Lankan numbers (+94) are allowed in this group. You will be removed.`,
+                    text: `@${userId.split("@")[0]} (*${name}*), අනේ sorry ළමයෝ 🥺❤️ මේ group එකට +94 (Sri Lanka) numbers විතරයි join වෙන්න පුළුවන්, ඒකයි ඔයාව remove කරන්න වුණේ 🥹❤️ හොඳ ළමයා වගේ තේරුම් ගන්න 🌚❤️`,
                     mentions: [userId]
                 });
             } catch (msgErr) {
@@ -296,6 +296,37 @@ function isVoiceStickerMessage(msg) {
   return false;
 }
 
+
+global.__botAdminCache = global.__botAdminCache || new Map();
+async function __isBotGroupAdmin(sock, groupId) {
+  try {
+    if (!groupId || !String(groupId).endsWith("@g.us")) return false;
+    const now = Date.now();
+    const cached = global.__botAdminCache.get(groupId);
+    if (cached && now - cached.ts < 120000) return cached.isAdmin;
+    const meta = await sock.groupMetadata(groupId);
+    const botId = String(sock?.user?.id || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+    const botLid = String(sock?.user?.lid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+    let isAdmin = false;
+    for (const pt of (meta?.participants || [])) {
+      const role = pt?.admin;
+      if (role !== "admin" && role !== "superadmin") continue;
+      for (const c of [pt?.id, pt?.jid, pt?.lid].filter(Boolean)) {
+        const d = String(c).split("@")[0].split(":")[0].replace(/\D/g, "");
+        if ((botId && d === botId) || (botLid && d === botLid)) {
+          isAdmin = true;
+          break;
+        }
+      }
+      if (isAdmin) break;
+    }
+    global.__botAdminCache.set(groupId, { ts: now, isAdmin });
+    return isAdmin;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
     sock = global.__welcomeSock || sock;
     const wsState = sock && sock.ws ? sock.ws.readyState : undefined;
@@ -318,9 +349,11 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
             await sock.sendMessage(targetJid, { text: secondMsg });
             console.log("📩 [WELCOME DM SENT] To:", targetJid, "| Name:", userName || "(none)", "| Fallback:", fallbackDigits);
             delivered = true;
-        } catch (err) {
-            console.error("⚠️ [WELCOME DM FAILED] To:", targetJid, ":", err.message);
-        }
+        } catch (err) { // WELCOME_WS_CLOSED_BREAK
+ const msg=String(err&&err.message||err||'');
+ console.error('⚠️ [WELCOME DM FAILED] To:',targetJid,':',msg);
+ if(/connection closed|ws not open|closed/i.test(msg))break;
+ }
         if (!delivered && u && u.groupId) {
             try {
                 const { firstMsg: grpFirst, secondMsg: grpSecond } = buildWelcomeForUser(fallbackDigits, true);
@@ -733,46 +766,48 @@ const ifslsAnswers = {
                         "2️⃣ *Interview එකට සූදානම් වීම:* Online Interview එකට පෙර අවශ්‍ය ලියකියවිලි වල (Application එකේ මුද්‍රිත පිටපත, NIC, උප්පැන්න, O/L සහ A/L සහතික මුල් පිටපත්, පාසලේ අස්වීමේ සහතිකය, චරිත සහතිකය ආදී) Scan කොපි අමාත්‍යාංශයෙන් දෙන Email එකට යැවිය යුතුය.\n\n" +
                         "3️⃣ *පාඨමාලාවට තේරී පත්වීම:* Interview එකෙන් පසු තේරී පත් වූ උපාධිය සහ කැම්පස් එක වෙබ් අඩවියේ පළ කරන අතර, කැම්පස් Physical ලියාපදිංචි විය යුතු දිනයන් Email  මගින් දැනුම් දෙනු ඇත.\n\n" +
                         "4️⃣ *අභියාචනා යොමු කිරීම (Appeals):* තේරීම් ප්‍රතිඵල පැමිණිමෙන් වෙනසක් කරගැනිමට (Course/Campus මාරු කරගන්න අවශ්‍යය)නම්, ප්‍රතිඵල පැමිණ මසක් තුල වෙබ් අඩවිය හරහා (https://studentloans.mohe.gov.lk) අභියාචනයක් අයදුම් කල හැක (අභියාචනා කළ නොහැකි අය: තෝරාගත් උපාධි පිරිනමන ආයතනවල දැනටමත් ලියාපදිංචි වී සිටින අයට අභියාචනා ඉදිරිපත් කළ නොහැක.   තෝරාගැනීමේ පදනම: අභියාචනා සලකා බලන්නේ පවතින පුරප්පාඩු මත වන අතර, පුරප්පාඩු වලට වඩා අභියාචනා සංඛ්‍යාව වැඩි වුවහොත් අයදුම්කරුවන්ගේ Z-අගය (Z-scores) සැලකිල්ලට ගනී.   ප්‍රතික්ෂේප වීම් හා අවසන් තීරණය: නියමිත කාලසීමාවෙන් පසු යොමු කරන අභියාචනා භාර නොගන්නා අතර, අභියාචනා සම්බන්ධයෙන් අමාත්‍යාංශ ලේකම්වරයා ගන්නා තීරණය අවසාන තීරණය ලෙස සැලකේ.)",
-    "/specialnotes": `📢🎓 *IFSLS 11th INTAKE – POST-INTERVIEW IMPORTANT NOTICE* 🎓📢
+    "/specialnotes": `📢 *නිල දැනුම්දීමයි*
+*IFSLS 11th Intake — Appeal (අභියාචනා) සහ Physical Registration සම්බන්ධවයි* 🎓
 
-IFSLS 11th Intake සඳහා සම්මුඛ පරීක්ෂණ (Interviews) වලට සහභාගී වූ සියලුම සිසුන්ගේ අවධානයටයි.
-Interviews අවසන් වීමෙන් පසු ඉදිරි පියවර පහත පරිදි මතක තබාගන්න. 👇✨
+ආදරණීය සිසුනි,
 
-━━━━━━━━━━━━━━━━━━
+පොලී රහිත ශිෂ්‍ය ණය යෝජනා ක්‍රමයේ (IFSLS) 11th Intake තේරීම් ප්‍රතිඵල නිකුත් කර ඇති අතර, Appeal ඉදිරිපත් කිරීමට බලාපොරොත්තු වන සහ Appeal නොකරන සිසුන් සඳහා පහත කරුණු දැනුම් දෙමු.
 
-📊 *01. SELECTION RESULTS (තේරීම් ප්‍රතිඵල නිකුත් වීම)*
+*Appeal එකක් යනු කුමක්ද?*
+තේරීම් ප්‍රතිඵල නිකුත් වූ පසු, තමන්ට ලැබුණු උපාධි පාඨමාලාව වෙනස් කරගැනීමට, නැතහොත් තේරී නොමැති නම් නැවත සලකා බැලීමක් ඉල්ලා සිටීමට අමාත්‍යාංශය වෙත ඉදිරිපත් කරන නිල ඉල්ලීම Appeal එකක් ලෙස හැඳින්වේ. ඉදිරිපත් වන සෑම Appeal එකක්ම අමාත්‍යාංශය විසින් පත් කරනු ලබන Appeal කමිටුවක් මගින් පරීක්ෂා කර සලකා බලනු ලැබේ.
 
-✅ සම්මුඛ පරීක්ෂණ අවසන් වීමෙන් පසු, තේරී පත් වූ උපාධිය සහ විශ්වවිද්‍යාලය (Campus) ඇතුළත් තේරීම් ප්‍රතිඵල **2026 දෙසැම්බර් මස** නිකුත් වීමට ඉඩ ඇත.
-🌐 නිල වෙබ් අඩවිය හරහා ප්‍රතිඵල පරීක්ෂා කළ හැක: https://studentloans.mohe.gov.lk
-📩 තේරී පත් වූ සිසුන්ට Ministry එක මඟින් Email මඟින්ද දැනුම් දෙනු ලැබේ.
+*Appeal කළ හැක්කේ කාටද?*
+▪️ තේරී ඇති නමුත් ලැබුණු උපාධි පාඨමාලාවට අකමැති, වෙනත් පාඨමාලාවක් බලාපොරොත්තු වන සිසුන්ට
+▪️ තේරීම් ප්‍රතිඵල අනුව තේරී නොමැති සිසුන්ට
 
-━━━━━━━━━━━━━━━━━━
+*Appeal ඉදිරිපත් කළ යුතු කාලය*
+🗓️ 2027.01.01 සිට 2027.01.31 දක්වා
+⏰ අවසාන දිනය: 2027.01.31
+🔗 නිල වෙබ් අඩවිය: https://studentloans.mohe.gov.lk/loan_application/
 
-🏛️ *02. CAMPUS PHYSICAL REGISTRATION (ලියාපදිංචි වීම)*
+*Appeal තීරණය වන්නේ කෙසේද?*
+Appeal සලකා බැලීමේදී අදාළ උපාධි පාඨමාලාවේ ඉතිරිව ඇති ආසන සංඛ්‍යාව ප්‍රධාන වශයෙන් සැලකිල්ලට ගනු ලැබේ. ඉතිරි ආසන සංඛ්‍යාවට වඩා Appeal ඉල්ලුම් වැඩි වුවහොත්, සිසුන්ගේ Z-score අගය අනුව තේරීම සිදු කෙරේ. එමෙන්ම අදාළ පාඨමාලාවට අවශ්‍ය මූලික සුදුසුකම් සම්පූර්ණ වී තිබීමද අනිවාර්ය වේ.
 
-📌 ප්‍රතිඵල නිකුත් වූ පසු අදාළ Campus එකේ Physical Registration සඳහා ලබා දෙන දිනයන් Email මඟින් දැනුම් දෙනු ඇත.
-📂 සියලුම මුල් ලේඛන (Original Documents) සුරක්ෂිතව ළඟ තබාගන්න.
+🏛️ *Appeal නොකරන සිසුන් සඳහා — Campus Physical Registration විස්තර*
+📩 ඔබ ලබා දුන් *Personal Email Address* එකට Campus Physical Registration සඳහා අදාළ දින (Dates) එවනු ලැබේ. ඒ පිළිබඳව (Inbox සහ Spam/Junk folders) දැඩි අවධානයෙන් සිටින්න.
+📝 Web portal එකේ *Guarantor Form* එකක් ලබා දී ඇත්නම්, එයද නිවැරදිව සම්පූර්ණ කරගන්න.
+👥 Registration දිනයට ණය යෝජනා ක්‍රමයේ *පළමු ඇපකරු (First Guarantor)* සමඟ පැමිණෙන්න.
+📂 Online Interview අවස්ථාවේදී ඉදිරිපත් කළ සියලුම *Original Documents* එදිනට රැගෙන යන්න.
+🎓 *විශේෂයි:* *Original School Leaving Certificate* (පාසල් අස්වීමේ සහතිකයේ මුල් පිටපත) එදිනට අනිවාර්යයෙන්ම අවශ්‍ය වේ.
 
-━━━━━━━━━━━━━━━━━━
+⚠️ *විශේෂයෙන් සැලකිලිමත් වන්න*
+▪️ තේරී ඇති ආයතනයේ ලියාපදිංචි වූ සිසුන්ට Appeal ඉදිරිපත් කළ නොහැක. එබැවින් Appeal කිරීමට බලාපොරොත්තු වන සිසුන් ලියාපදිංචි වීමට පෙර හොඳින් සිතා බලන ලෙස ඉල්ලා සිටිමු.
+▪️ Appeal එකක් ඉදිරිපත් කළ පමණින් තේරීමක් ලැබෙන බවට සහතිකයක් නොමැති අතර, එය ඉතිරි ආසන සහ Z-score අගය මත රඳා පවතී.
+▪️ අවසාන දිනයෙන් පසු ඉදිරිපත් කරන Appeal භාරගනු නොලැබේ.
+▪️ Appeal සම්බන්ධයෙන් අමාත්‍යාංශ ලේකම්වරයාගේ තීරණය අවසාන තීරණය වේ.
 
-📝 *03. APPEALS (අභියාචනා ඉදිරිපත් කිරීම)*
+📞 වැඩි විස්තර සඳහා අමතන්න: ශිෂ්‍ය ණය අංශය, අධ්‍යාපන අමාත්‍යාංශය — 070 3555971-9
 
-🔄 ඔබට තේරී පත් වූ Course එක හෝ Campus එක වෙනස් කරගැනීමට අවශ්‍ය නම්, ප්‍රතිඵල නිකුත් වී **මාසයක් (1 Month) ඇතුළත** නිල වෙබ් අඩවිය හරහා Online Appeal එකක් ඉදිරිපත් කළ හැක.
-⚠️ *වැදගත්:* ඔබ දැනටමත් තේරී පත් වූ Campus එකේ ලියාපදිංචි (Register) වී ඇත්නම් අභියාචනා ඉදිරිපත් කළ නොහැක.
+📌 _*මෙම නිවේදනය IFSLS Intake 11 සිසුන් සඳහා පමණි.*_
 
-━━━━━━━━━━━━━━━━━━
+ඔබ සැමගේ අනාගතයට සුබ පැතුම්! ✨
 
-⚠️📌 *IMPORTANT REMINDER*
-
-📩 Ministry එකෙන් ලැබෙන Emails (Inbox සහ Spam/Junk folders) නිතර පරීක්ෂා කරන්න.
-📊 ප්‍රතිඵල බලාගන්නා Link එක සඳහා group එකේ */results* කියලා type කරන්න.
-📌 නිල නිවේදන (Official Notices) පමණක් විශ්වාස කරන්න. ✅
-
-━━━━━━━━━━━━━━━━━━
-
-🎓🌟 *WISH YOU ALL THE BEST FOR YOUR SELECTION RESULTS!* 🌟🎓
-
-🎓 *IFSLS STUDENT ADMIN COMMUNITY*`,
+*- IFSLS Passed Students Association -*`,
     "/onlinecertificate": "📜 *ONLINE CERTIFICATE APPLICATION GUIDE*\n_G.C.E. (O/L & A/L) Exam Certificates & Online Birth Certificate_\n\n━━━━━━━━━━━━━━━━━━━━━━\n🎓 *1. G.C.E. O/L & A/L Exam Certificates (Online)*\nශ්‍රී ලංකා විභාග දෙපාර්තමේන්තුව හරහා විභාග සහතික Online මඟින් ඉල්ලුම් කිරීම:\n\n• *Official Portal:* https://doenets.lk\n• *Process:* Portal එකට පිවිස *Online Certificate Application* වෙත ගොස් අයදුම්පත සම්පූර්ණ කරන්න.\n• *Payment & Delivery:* Online හෝ තැපැල් කාර්යාලය මඟින් ගාස්තු ගෙවීමෙන් පසු තැපෑලෙන් (Post) සහතිකය ලබාගත හැක.\n• *Video Walkthrough:* https://www.facebook.com/share/v/1JxcGvZMoQ/\n\n━━━━━━━━━━━━━━━━━━━━━━\n👶 *2. Online Birth Certificate — උප්පැන්න සහතිකය (RGD e-BMD)*\nරෙජිස්ට්‍රාර් ජනරාල් දෙපාර්තමේන්තුවේ e-BMD සේවාව හරහා සහතික පිටපතක් ලබාගැනීම:\n\n• *Official Portal:* https://online.ebmd.rgd.gov.lk\n• *Step 01:* Portal එකට පිවිස අදාළ උප්පැන්න සහතික විස්තර ඇතුළත් කර Application එක Submit කරන්න.\n• *Step 02:* දින 2ක් ඇතුළත Email / SMS මඟින් ලැබෙන Payment Link එකෙන් Online ගෙවීම (Visa / MasterCard) සිදු කරන්න.\n• *Step 03:* තැපෑලෙන් (Speed / Registered Post) හෝ අදාළ ප්‍රාදේශීය ලේකම් කාර්යාලයෙන් සහතිකය ලබාගන්න (සාමාන්‍යයෙන් වැඩ කරන දින 5ක් පමණ ගතවේ).\n\n━━━━━━━━━━━━━━━━━━━━━━\n_⚠️ කරුණාකර සියලුම විස්තර (NIC, Index No / Registration Details) නිවැරදිව ඇතුළත් කරන්න. Official portals පමණක් භාවිතා කරන්න._",
     "/coursechange": "📝 *Course Change Letter Structure:*\n\n" +
                      "ඔබට Course එකක් හෝ Campus එකක් වෙනස් කරගැනීමට අවශ්‍ය නම් අමාත්‍යාංශයට යොමු කළ යුතු Letter එකේ Format එක මෙන්න (සිංහල letter එක edit කිරිම සදහා PC එකක් භාවිතා කරන්න සියලුම letters word document format එකෙන් ලබා දී ඇත):\n\n" +
@@ -1561,7 +1596,7 @@ function __saveActiveGroupsCache(sock) {
                     const mentionNum = d1 || d2 || String(mentionTarget).split("@")[0];
                     try {
                         await sock.sendMessage(groupId, {
-                            text: `@${mentionNum}\nඔයා දැනටමත් එක group එකක ඉන්නවා, ඒ හින්දා තව group එකකට join වෙන්න අවසර නැහැ.`,
+                            text: `@${String(mentionTarget || "").split("@")[0].split(":")[0]}, අනේ sorry ළමයෝ 🥺❤️ ඔයා දැනටමත් අපේ වෙන group එකක ඉන්න නිසා මේ group එකෙත් ඉන්න බැහැ. අපි හැම group එකකම share කරන්නෙ එකම දේවල් අනේ😁`,
                             mentions: mentionTarget ? [mentionTarget] : []
                         });
                     } catch (_) {}
@@ -1706,6 +1741,7 @@ function __saveActiveGroupsCache(sock) {
                 const key = digits || jid;
                 if (!groupQueue.has(key)) {
                     groupQueue.set(key, { jid, digits, addedAt: Date.now() , queuedAt: Date.now() });
+            console.log("📥 [JOIN_QUEUE] group=" + groupId + " size=" + groupQueue.size + " at=" + new Date().toISOString());
                     queuedCount++;
                 }
             }
@@ -1774,6 +1810,7 @@ function __saveActiveGroupsCache(sock) {
 // === TOPMOST_VS_BLOCK_START ===
 if (chatId.endsWith("@g.us")) {
     try {
+        // bypassed: was returning out of messages.upsert and silencing all group commands
         const __vsMsgObj = msg && msg.message;
         const __vsKeys = __vsMsgObj ? Object.keys(__vsMsgObj) : [];
         const __vsOnlyMci = __vsKeys.length > 0 && __vsKeys.every((k) => k === "messageContextInfo");
@@ -1805,7 +1842,8 @@ if (chatId.endsWith("@g.us")) {
                 if (__prevS === 0) {
                     global.__vsStrikes.set(__sKey, 1);
                     try {
-                        await sock.sendMessage(chatId, { text: "හා හා voice sticker වලින් group එක ඇතුලෙ කෑ ගහන්න නං බැ ළමයි sorry ආ ❤️🥹" }, { quoted: msg });
+                        const __vsNum = String(__vsSender || "").split("@")[0].split(":")[0] || "member";
+await sock.sendMessage(chatId, { text: `@${__vsNum}, voice stickers දාලා group එකේ අයට disturb කරන්න එපා ළමයි sorry, ආයෙත් send කරොත් ඔයා පැය 24 කට auto remove වෙයි හරිද 🥹❤️ හොඳ ළමයා වගේ ඉන්න 🌚❤️`, mentions: __vsSender ? [__vsSender] : [] }, { quoted: msg });
                         console.log("⚠️ [VS_WARN_OK] to=" + __vsSender);
                     } catch (e) {
                         console.error("❌ [VS_WARN_FAIL]", e && e.message ? e.message : e);
@@ -1831,6 +1869,68 @@ if (chatId.endsWith("@g.us")) {
     }
 }
 // === TOPMOST_VS_BLOCK_END ===
+// === STD_STICKER_BLOCK_START ===
+if (chatId.endsWith("@g.us")) {
+    try {
+        if (!(await __isBotGroupAdmin(sock, chatId))) return;
+        const __rawStM = msg && msg.message;
+        const __stM = (__rawStM && (__rawStM.ephemeralMessage?.message || __rawStM.viewOnceMessage?.message || __rawStM.viewOnceMessageV2?.message)) || __rawStM;
+        const __isVoiceSt = typeof isVoiceStickerMessage === "function" && isVoiceStickerMessage(msg);
+        const __isStdSticker = Boolean(__stM && __stM.stickerMessage && !__isVoiceSt);
+        if (__isStdSticker) {
+            const __stId = (msg && msg.key && msg.key.id) || "";
+            const __stSender = (msg && msg.key && (msg.key.participant || msg.participant || msg.key.remoteJidAlt)) || "";
+            global.__stSeenIds = global.__stSeenIds || new Map();
+            const __stNow = Date.now();
+            for (const [k, ts] of global.__stSeenIds.entries()) {
+                if (__stNow - ts > 60000) global.__stSeenIds.delete(k);
+            }
+            if (!__stId || !global.__stSeenIds.has(__stId)) {
+                if (__stId) global.__stSeenIds.set(__stId, __stNow);
+                console.log("🚫 [ST_HIT] chatId=" + chatId + " sender=" + __stSender + " id=" + __stId);
+                try {
+                    if (msg && msg.key) {
+                        await sock.sendMessage(chatId, { delete: msg.key });
+                        console.log("🗑️ [ST_DEL_OK] id=" + __stId);
+                    }
+                } catch (e) {
+                    console.error("❌ [ST_DEL_FAIL]", e && e.message ? e.message : e);
+                }
+
+                global.__stStrikes = global.__stStrikes || new Map();
+                const __stKey = String(chatId) + "_" + String(__stSender || __stId);
+                const __prevSt = global.__stStrikes.get(__stKey) || 0;
+
+                if (__prevSt === 0) {
+                    global.__stStrikes.set(__stKey, 1);
+                    try {
+                        const __stNum = String(__stSender || "").split("@")[0].split(":")[0] || "member";
+                        await sock.sendMessage(chatId, { text: `@${__stNum}, stickers GIFs දාලා group එකේ අයට disturb කරන්න එපා ළමයි sorry, ආයෙත් send කරොත් ඔයා පැය 24 කට auto remove වෙයි හරිද 🥹❤️ හොඳ ළමයා වගේ ඉන්න 🌚❤️`, mentions: __stSender ? [__stSender] : [] }, { quoted: msg });
+                        console.log("⚠️ [ST_WARN_OK] to=" + __stSender);
+                    } catch (e) {
+                        console.error("❌ [ST_WARN_FAIL]", e && e.message ? e.message : e);
+                    }
+                } else {
+                    global.__stStrikes.delete(__stKey);
+                    try {
+                        if (typeof banAndMaybeRemove === "function") {
+                            await banAndMaybeRemove(sock, chatId, __stSender, "Repeated Stickers after warning (24h ban)");
+                        } else if (__stSender && typeof sock.groupParticipantsUpdate === "function") {
+                            await sock.groupParticipantsUpdate(chatId, [__stSender], "remove");
+                        }
+                        console.log("⛔ [ST_24H_BAN_OK] to=" + __stSender);
+                    } catch (e) {
+                        console.error("❌ [ST_24H_BAN_FAIL]", e && e.message ? e.message : e);
+                    }
+                }
+            }
+            continue;
+        }
+    } catch (e) {
+        console.error("❌ [ST_ERR]", e && e.message ? e.message : e);
+    }
+}
+// === STD_STICKER_BLOCK_END ===
                 if (!chatId.endsWith("@g.us")) {
                     const __now = Date.now();
                     if (pmRepliedUsers.has(chatId) && (__now - pmRepliedUsers.get(chatId) < PM_COOLDOWN_MS)) continue;
@@ -1942,6 +2042,15 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
             }
             if (__rawTextEarly.toLowerCase().split(/\s+/)[0] === "/dupcheck" && String(chatId || "").endsWith("@g.us")) {
                     const replyText = async (body) => {
+                    console.log("[REPLY_TRY]", { chatId, len: String(body || "").length, ws: sock?.ws?.readyState });
+                    try {
+                        await sock.sendMessage(chatId, { text: body }, { quoted: msg });
+                        console.log("[REPLY_DONE]", { chatId });
+                    } catch (e) {
+                        console.error("[REPLY_FAIL]", { chatId, err: e?.message || String(e) });
+                    }
+                };
+                const __unused_replyText = async (body) => {
                         await sock.sendMessage(chatId, { text: body }, { quoted: msg });
                     };
                     const candidates = [
@@ -2211,25 +2320,64 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
 if (!TARGET_GROUP_IDS.includes(chatId) && !__runtimeGroups.includes(chatId)) continue;
 
                 const text = extractMessageText(msg).trim();
+                if (String(chatId || "").endsWith("@g.us")) console.log("[TRACE_GRP]", { chatId, fromMe: msg?.key?.fromMe, text, keys: Object.keys(msg?.message || {}) });
                 const replyText = async (body) => {
                     await sock.sendMessage(chatId, { text: body }, { quoted: msg });
                 };
-
-                const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText);
-                if (moderated) continue;
+const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText);
+                if (String(chatId || "").endsWith("@g.us")) console.log("[MOD_CHECK]", { text, moderated });
+                if (moderated && typeof moderated === "object" && moderated.action && moderated.action !== "none") continue;
                 if (!text) continue;
 
                 const textLower = text.toLowerCase();
-                const firstWord = textLower.split(/\s+/)[0];
+                const firstWord = textLower.split(/\s+/)[0] || "";
+                const cleanCmd = firstWord.split("@")[0];
 
-                if (firstWord === "/" || firstWord === "/menu" || firstWord === "/help") {
-                    await replyText(MENU_MESSAGE);
+                const sendSafe = async (body) => {
+                    if (!body) return;
+                    try {
+                        await replyText(body);
+                    } catch (err) {
+                        console.error("[SEND_ERR]", cleanCmd, err?.message || err);
+                        await sock.sendMessage(chatId, { text: body });
+                    }
+                };
+
+                if (cleanCmd === "/" || cleanCmd === "/menu" || cleanCmd === "/help") {
+                    console.log("[CMD_OK]", { chatId, cmd: cleanCmd, src: "MENU_MESSAGE" });
+                    await sendSafe(MENU_MESSAGE);
                     continue;
                 }
 
-    if (await tryHandleCampusesCommand(sock, chatId, msg, text)) continue;
-                    if (await tryHandleLaptopGuideSubcommand(sock, chatId, text, msg)) continue;
-                if (ifslsAnswers[firstWord]) {
+                if (typeof tryHandleCampusesCommand === "function" && await tryHandleCampusesCommand(sock, chatId, msg, text)) {
+                    console.log("[CMD_OK]", { chatId, cmd: cleanCmd, src: "campuses" });
+                    continue;
+                }
+
+                if (typeof tryHandleLaptopGuideSubcommand === "function" && await tryHandleLaptopGuideSubcommand(sock, chatId, text, msg)) {
+                    console.log("[CMD_OK]", { chatId, cmd: cleanCmd, src: "laptopGuide" });
+                    continue;
+                }
+
+                if (typeof ifslsAnswers === "object" && ifslsAnswers && Object.prototype.hasOwnProperty.call(ifslsAnswers, cleanCmd)) {
+                    console.log("[CMD_OK]", { chatId, cmd: cleanCmd, src: "ifslsAnswers" });
+                    await sendSafe(ifslsAnswers[cleanCmd]);
+                    continue;
+                }
+
+                if (typeof campusAnswers === "object" && campusAnswers && Object.prototype.hasOwnProperty.call(campusAnswers, cleanCmd)) {
+                    console.log("[CMD_OK]", { chatId, cmd: cleanCmd, src: "campusAnswers" });
+                    await sendSafe(campusAnswers[cleanCmd]);
+                    continue;
+                }
+
+                if (typeof campusAnswers === "object" && campusAnswers && Object.prototype.hasOwnProperty.call(campusAnswers, cleanCmd)) {
+                    console.log("[CMD_HIT]", { chatId, cmd: cleanCmd, src: "campusAnswers" });
+                    await sendSafe(campusAnswers[cleanCmd]);
+                    continue;
+                }
+
+                                if (ifslsAnswers[firstWord]) {
                     await replyText(ifslsAnswers[firstWord]);
                     continue;
                 }
@@ -2316,7 +2464,7 @@ const __isDirectCutoffOrZcheck = (__directCmd === "/cutoff" || __directCmd === "
     return false;
   }
   return true;
-})() ? await handleCutoffFeature({ body: text, reply: replyText }) : false)) {
+})() ? await (typeof handleCutoffFeature === "function" ? handleCutoffFeature : require("./cutoffFeature").handleCutoffFeature)({ body: text, reply: replyText }) : false)) {
                     continue;
                 }
 
