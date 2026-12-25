@@ -4,3 +4,7 @@ node_modules/
 *.bak
 *.bak2
 *.bak_*
+.env
+.env.*
+auth_info*/
+session*/

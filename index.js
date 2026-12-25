@@ -10,6 +10,7 @@ function getRandomWelcomeRestGapMs() {
 }
 
 const fs = require("fs");
+const { getVerifiedSpecsContext, getSpecsContextWithWebFallback } = require("./laptopSpecsDb");
 const path = require("path");
 
 // GITHUB_94_BAILEYS_ENFORCED
@@ -131,7 +132,7 @@ function buildWelcomeForUser(displayLabel, useAtPrefix = true) {
         "📌 */ministrycontact* - Ministry Department එක contact කර ගැනීම සදහා\n\n" +
         "📌 */ugccancel* - UGC Registration Cancel කිරීම සදහා\n" +
         "💻 */laptopguide* - AI Laptop Guide (recommend / compare / buyingguide / fullguide)\n🌐 */campusesweb* (or */webcampus*) - Verified Official Campus Website Links\n" +
-        "📌 */jobs* - Internships සහ Jobs විස්තර\n" + +
+        "📌 */jobs* - Internships සහ Jobs විස්තර\n" +
         "📌 */boarding* - බෝඩිම් / Accommodation Web & Video\n\n" +
         "📄 *Guide Books (භාෂා 3):*\n" +
         "🇱🇰 */guidepdf-si* (සිංහල මාර්ගෝපදේශකය)\n" +
@@ -655,6 +656,62 @@ function __lookupKnownName(phoneDigits, lidDigits, fallbackMetaName) {
 }
 
 
+async function askPollinationsAI(messages) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "openai",
+        messages
+      }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      throw new Error(`Pollinations HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || "";
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function askOpenRouterAI(messages) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error("OPENROUTER_API_KEY missing");
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey.trim()}`,
+        "HTTP-Referer": "https://github.com/Yashohara128/whatsapp-baileys-bot",
+        "X-Title": "IFSLS WhatsApp Bot"
+      },
+      body: JSON.stringify({
+        model: "openrouter/free",
+        messages
+      }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`OpenRouter HTTP ${res.status}: ${body.slice(0, 200)}`);
+    }
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || "";
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 const groqApiKey = process.env.GROQ_API_KEY;
 if (!groqApiKey) {
     console.warn("⚠️ [WARN] GROQ_API_KEY environment variable is not set!");
@@ -829,6 +886,13 @@ Appeal සලකා බැලීමේදී අදාළ උපාධි පා
              "• *Jobs & Internships Group 01:* https://whatsapp.com/channel/0029Vb615LUHVvTdCZmE4B1A\n" +
              "• *Jobs & Internships Group 02:* https://whatsapp.com/channel/0029Va9Xpxx8PgsOtsAbFn45\n\n" +
              "💡 *Tip:* CV එකක් නිවැරදිව හදාගෙන LinkedIn Profile එක Update තබාගැනීමෙන් පහසුවෙන් Opportunities ලබාගත හැක.",
+    "/boarding": "🏠 *Boarding Places & Accommodation (නවාතැන් පහසුකම් හොයාගන්නා හැටි):*\n\n" +
+                 "ඔබගේ කැම්පස් එක අසලින් බෝඩිමක් / ඇනෙක්ස් එකක් හොයාගැනීමට පහත වෙබ් අඩවි සහ Video භාවිතා කරන්න:\n\n" +
+                 "🎥 *බෝඩිම් සෙවීමේ උපදෙස් වීඩියෝව (Video Guide):*\n" +
+                 "🔗 https://www.facebook.com/share/v/18ZG8KkSgf/\n\n" +
+                 "🌐 *හොඳම Boarding Web Platforms:*\n" +
+                 "• *Ikman.lk (Property Section):* https://lk.ikman.lk/en/ads/property/rooms-annexes\n" +
+                 "• *Lankapropertyweb:* https://www.lankapropertyweb.com",
     "/results": "📊 *IFSLS Selection Results & Portal:*\n\n" +
                 "ශිෂ්‍ය ණය (IFSLS) තේරීම් ප්‍රතිඵල (Selection Results) සහ ඔබගේ අයදුම්පතේ තත්ත්වය (Application / Appeal Status) පරීක්ෂා කිරීමට පහත නිල වෙබ් අඩවියට පිවිසෙන්න:\n\n" +
                 "🌐 *Official IFSLS Portal:* https://studentloans.mohe.gov.lk/loan_application/\n" +
@@ -1118,93 +1182,131 @@ function buildLaptopGuidePrompt(mode, userArgs) {
     "- NEVER use markdown tables (no | pipes or |---| rows). Ever.",
     "- Put a blank line between EVERY section AND a blank line between EVERY bullet point so lines never look cramped.",
     "- Use single *asterisks* for bold (never **double asterisks**) and • for bullet points.",
-    "- Do NOT include price ranges or LKR price estimates.",
     "STRICT ACCURACY RULES:",
     "- Never invent exact hardware specs, warranty terms, or stock availability. If unverified, state clearly that exact specs vary by unit/variant and should be confirmed with the seller or official spec sheets."
   ].join("\n");
 
   if (mode === "recommend") {
+    const _verifiedSpecs = typeof getVerifiedSpecsContext === "function" ? getVerifiedSpecsContext(userArgs) : "";
     return [
       rules,
-      "Task: Laptop Recommendation (/laptopguide recommend)",
+      _verifiedSpecs,
+      "Task: Short WhatsApp Laptop Recommendation (/laptopguide recommend)",
       "User input: " + (userArgs || "(none provided)"),
-      "If budget (LKR), degree/field, or usage is missing, ask clearly for what is missing while giving practical starting guidance.",
-      "Structure with spaced sections using *bold* headers and • bullets (with a blank line between every bullet): 🎯 *Quick Picks*, 🔄 *Brand-New vs Used*, ⚡ *Performance & Battery*, 💻 *Uni Software & VMs*, and ✅ *Bottom Line*."
-    ].join("\n");
+      "STRICT LENGTH: Keep total reply under ~160 words. Max 2 short bullets per section. NO long paragraphs.",
+      "Match the user's actual degree/usage from input (do NOT invent a different degree).",
+      "Separate sections with --- and put ONE blank line between bullets.",
+      "Format:",
+      "🎯 *Quick Picks*",
+      "• *<Model 1>:* <short reason>",
+      "• *<Model 2>:* <short reason>",
+      "---",
+      "🔄 *New vs Used*",
+      "• *Used:* <1 line>",
+      "• *New:* <1 line>",
+      "---",
+      "⚡ *Specs & Battery*",
+      "• <1 line RAM/SSD/battery>",
+      "---",
+      "✅ *Bottom Line*",
+      "• <1 short action tip>"
+    ].filter(Boolean).join("\n");
   }
 
   if (mode === "compare") {
+    const _verifiedSpecs = typeof getVerifiedSpecsContext === "function" ? getVerifiedSpecsContext(userArgs) : "";
     return [
       rules,
-      "Task: Laptop Comparison (/laptopguide compare)",
-      "User input: " + (userArgs || "(none provided)"),
-      "If fewer than 2 models are given, ask which models to compare in 2 short lines.",
-      "Follow this exact structure and style (using single *bold* asterisks, --- between sections, and a blank line between EVERY bullet point; NO prices/LKR amounts and NO markdown tables):",
-      "📱 *<Model A> vs. <Model B>*",
-      "",
-      "⚠️ *Note:* Exact configuration details vary by unit and region—always confirm exact hardware specs with the seller or official spec sheets before buying.",
-      "",
-      "---",
-      "",
-      "🔍 *Core Specs (Typical)*",
-      "",
-      "• *CPU:* ...",
-      "",
-      "• *GPU:* ...",
-      "",
-      "• *RAM & Storage:* ...",
-      "",
-      "• *Display & Portability:* ...",
-      "",
-      "• *Battery & Ports:* ...",
-      "",
-      "---",
-      "",
-      "⚡ *Real-World Performance*",
-      "",
-      "• *Daily & Multitasking:* ...",
-      "",
-      "• *Thermals & Chassis:* ...",
-      "",
-      "• *Battery Life:* ...",
-      "",
-      "---",
-      "",
-      "🔄 *Brand-New vs. Used*",
-      "",
-      "• *Brand-New:* ...",
-      "",
-      "• *Used / Refurbished:* ...",
-      "",
-      "---",
-      "",
-      "💻 *Uni Software & VMs*",
-      "",
-      "• ...",
-      "",
-      "• ...",
-      "",
-      "---",
-      "",
-      "🏆 *Quick Take*",
-      "",
-      "• *Pick <Model A>* ...",
-      "",
-      "• *Pick <Model B>* ...",
-      "",
-      "---",
-      "",
-      "📌 *Quick Check Before Buying*",
-      "",
-      "• ...",
-      "",
-      "• ...",
-      "",
-      "End with a warm 1-line closing wish for their studies."
+      _verifiedSpecs,
+        "Task: Laptop Comparison (/laptopguide compare)",
+        "User input: " + (userArgs || "(none provided)"),
+        "If fewer than 2 models are given, ask which models to compare in 2 short lines.",
+        "CRITICAL ACCURACY RULES: Do not invent CPU generations, SKUs, or LKR prices. Never mix Intel vs AMD sub-variants as if identical. Explicitly state RAM upgradeability (SODIMM slots vs soldered) and NVMe/SSD info when known, or mark as verify-per-SKU. NO markdown tables and NO double bullets.",
+        "Follow this exact structure (single *bold* asterisks, --- between sections, blank line between EVERY bullet):",
+        "💻 *<Model A> vs. <Model B>*",
+        "",
+        "⚠️ *Note:* Exact configuration details vary by unit and region—confirm exact specs, service tag/serial, and warranty with the seller.",
+        "",
+        "---",
+        "",
+        "🔍 *Core Specs (Typical)*",
+        "",
+        "• *CPU & TDP:* ...",
+        "",
+        "• *GPU:* ...",
+        "",
+        "• *RAM & Storage (Upgradeability):* ...",
+        "",
+        "• *Display & Weight:* ...",
+        "",
+        "• *Battery & Ports:* ...",
+        "",
+        "---",
+        "",
+        "⚡ *Real-World Performance*",
+        "",
+        "• *Daily & Multitasking:* ...",
+        "",
+        "• *Thermals & Chassis:* ...",
+        "",
+        "• *Battery Life:* ...",
+        "",
+        "---",
+        "",
+        "💻 *Uni Software & VMs*",
+        "",
+        "• *IDEs, Docker & VMs:* ...",
+        "",
+        "---",
+        "",
+        "🏆 *Verdict*",
+        "",
+        "• *Best for <Model A>:* ...",
+        "",
+        "• *Best for <Model B>:* ...",
+        "",
+        "---",
+        "",
+        "📌 *Sri Lanka Buyer Checklist*",
+        "",
+        "• *Used/Refurb:* battery health %, SSD health, hinges, BIOS lock.",
+        "",
+        "• *Seller Check:* bottom sticker/spec sheet + clear warranty terms.",
+        "",
+        "End with a warm 1-line closing wish for their studies."
     ].join("\n");
   }
 
   return rules;
+}
+
+
+function formatWhatsAppCompareText(text) {
+  let out = String(text || "");
+
+  // 1. Strip leaked prompt instruction line
+  out = out.replace(/^End with a warm 1-line closing wish[^\n]*\n?/gim, "");
+
+  // 2. Fix known typo
+  out = out.replace(/\bFHS\/High refresh\b/gi, "FHD+ / high-refresh");
+
+  // 3. Normalize markdown bold (**) -> WhatsApp (*)
+  out = out.replace(/\*\*([^*]+?)\*\*/g, "*$1*");
+  out = out.replace(/\*\*/g, "*");
+
+  // 4. Fix double bullets
+  out = out.replace(/(?:•\s*){2,}/g, "• ");
+
+  // 5. Split inline "Model A — ... Model B — ..." in Display/Battery/RAM lines
+  out = out.replace(/\s+([A-Z][A-Za-z0-9\s\-]{2,26}?)\s+[—–-]\s+(?=~?\d|14|15|16|USB|HDMI|RJ45)/g, "\n  ▪ *$1:* ");
+
+  // 6. Blank line between bullet items
+  out = out.replace(/\n(•\s*[^\n]+)\n(•\s*)/g, "\n$1\n\n$2");
+
+  // 7. Collapse 3+ newlines
+  out = out.replace(/\n{3,}/g, "\n\n");
+
+  return out.trim();
 }
 
 async function tryHandleCampusesCommand(sock, remoteJid, keyMsg, rawText) {
@@ -1253,9 +1355,11 @@ async function tryHandleLaptopGuideSubcommand(sock, remoteJid, rawText, keyMsg) 
     }
 
     try {
-      const aiReply = await askGroqAssistant(buildLaptopGuidePrompt("recommend", args));
+      const webCtxRec = typeof getSpecsContextWithWebFallback === "function" ? await getSpecsContextWithWebFallback(args) : "";
+      const promptRec = [buildLaptopGuidePrompt("recommend", args), webCtxRec].filter(Boolean).join("\n\n");
+      const aiReply = await askGroqAssistant(promptRec);
       if (aiReply && String(aiReply).trim()) {
-        await sock.sendMessage(remoteJid, { text: String(aiReply).trim() }, { quoted: keyMsg });
+        await sock.sendMessage(remoteJid, { text: formatWhatsAppCompareText(aiReply) }, { quoted: keyMsg });
         return true;
       }
     } catch (err) {
@@ -1284,9 +1388,11 @@ async function tryHandleLaptopGuideSubcommand(sock, remoteJid, rawText, keyMsg) 
     }
 
     try {
-      const aiReply = await askGroqAssistant(buildLaptopGuidePrompt("compare", args));
+      const webCtxCmp = typeof getSpecsContextWithWebFallback === "function" ? await getSpecsContextWithWebFallback(args) : "";
+      const promptCmp = [buildLaptopGuidePrompt("compare", args), webCtxCmp].filter(Boolean).join("\n\n");
+      const aiReply = await askGroqAssistant(promptCmp);
       if (aiReply && String(aiReply).trim()) {
-        await sock.sendMessage(remoteJid, { text: String(aiReply).trim() }, { quoted: keyMsg });
+        await sock.sendMessage(remoteJid, { text: formatWhatsAppCompareText(aiReply) }, { quoted: keyMsg });
         return true;
       }
     } catch (err) {
@@ -1303,64 +1409,47 @@ async function tryHandleLaptopGuideSubcommand(sock, remoteJid, rawText, keyMsg) 
 }
 
 async function askGroqAssistant(query) {
-    if (!groqApiKey) {
-        return "⚠️ AI service එක දැනට configure කර නැත (GROQ_API_KEY missing).";
-    }
-
     const promptQuery = query || "Hello, can you help me with student loan details?";
     const isSinhala = /[\u0D80-\u0DFF]/.test(promptQuery);
-    const languageInstruction = isSinhala
-        ? "Answer strictly in natural, clear, and conversational Sinhala."
-        : "Answer strictly in clear and professional English.";
+    const systemPrompt = isSinhala
+        ? "Answer strictly in natural, clear, and conversational Sinhala for Sri Lankan IFSLS student loan queries."
+        : "Answer strictly in clear and professional English for Sri Lankan IFSLS student loan queries.";
+
+    const messages = [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: promptQuery }
+    ];
+
+    if (groqApiKey && groqApiKey.trim()) {
+        try {
+            const completion = await groq.chat.completions.create({
+                model: "llama-3.3-70b-versatile",
+                messages
+            });
+            const text = completion?.choices?.[0]?.message?.content?.trim();
+            if (text) return text;
+        } catch (err) {
+            console.warn("Groq failed, trying OpenRouter:", err?.status || err?.message || err);
+        }
+    }
 
     try {
-        const completion = await groq.chat.completions.create({
-            model: "openai/gpt-oss-20b",
-            messages: [
-                {
-                    role: "system",
-                    content: `You are a friendly, supportive, and warm AI assistant (like an older student or helpful senior admin friend in group) for the IFSLS (Interest Free Student Loan Scheme) student community in Sri Lanka.
-
---- OFFICIAL IFSLS KNOWLEDGE BASE ---
-1. What is IFSLS: 100% interest-free government student loan scheme for non-state higher education degrees in Sri Lanka.
-2. Basic Eligibility:
-   - A/L years: 2023, 2024, or 2025.
-   - Results: Pass all 3 subjects at one sitting (Minimum 3 'S' passes).
-   - Z-Score / CGT marks: Minimum 30 marks.
-   - English: Minimum 'S' pass for O/L or A/L English.
-   - Age: Under 25 years old as of 27 September 2026.
-3. Maximum Loan Amounts:
-   - 4-year degrees: Human/Social Sciences (Rs. 800,000), Management/Commerce (Rs. 900,000), Physical Science (Rs. 1,000,000), Chem/Bio/Agri Science (Rs. 1,200,000), Engineering (Rs. 1,500,000), Bio/Engineering Tech (Rs. 1,000,000), IT Computing (Rs. 800,000 to 1,000,000).
-   - Stipend (Living Allowance): Additional interest-free loan of Rs. 75,000 per year (Total Rs. 300,000 for 4 years / Rs. 225,000 for 3 years), paid quarterly (Rs. 18,750 per 3 months).
-4. Repayment: 1-year grace period after degree completion, then paid in equal installments over 7 to 8 years (Total 12 years).
-5. Conditions: Minimum 80% attendance and 'C' pass for compulsory modules. Quitting the course requires paying back the full loan with interest immediately; defaulters will be blacklisted in CRIB.
-6. Disqualified: Students already registered for UGC (State Universities), Colleges of Education, or Government Diplomas over 2 years.
-7. Appeal Guidelines & How to Apply (අභියාචනා ඉදිරිපත් කිරීමේ ක්‍රමවේදය):
-   - Timeline: Must apply within 1 month from the release of selection results.
-   - How to apply (Apply karanne kohomada):
-     1. Visit the official website: https://studentloans.mohe.gov.lk
-     2. Log in using your NIC and password / application credentials.
-     3. Go to the 'Appeals' (අභියාචනා) section on your dashboard.
-     4. Select your preferred course or institute changes according to the instructions provided.
-     5. Submit the appeal form online before the deadline.
-   - Who cannot apply: Students who are already registered in the selected degree-offering institute cannot submit appeals for changes.
-   - Selection Basis: Appeals are considered based on available vacancies and Z-scores. The Ministry Secretary's decision is final.
---------------------------------------
-
-Rules:
-1. ${languageInstruction}
-2. Tone & Style: Be extremely lovely & friendly, warm, and supportive (like a helpful senior friend talking to junior students). Use appropriate friendly emojis (like 😊, 👍, 💙) to make students feel comfortable.
-3. Reply in clean plain text. Do NOT include unnecessary markdown symbols, code blocks, or weird formatting characters.
-4. Be accurate and precise based on the knowledge base above. Do not hallucinate. If the answer is not in the knowledge base find using these web site https://www.mohe.gov.lk/index.php?option=com_content&view=article&id=348%3Ainterest-free-student-loan-scheme&catid=48&Itemid=331&lang=en, politely state that you cannot find it and suggest contacting a group admin.`
-                },
-                { role: "user", content: promptQuery }
-            ]
-        });
-        return completion.choices[0]?.message?.content || "⚠️ සමාවෙන්න මට මේ මොහොතේ උත්තර ලබා දීමට නොහැකි විය.";
+        const reply = await askOpenRouterAI(messages);
+        if (reply) return reply;
     } catch (err) {
-        console.error("Groq Error:", err?.message || err);
-        return "⚠️ සමාවෙන්න මට මේ මොහොතේ උත්තර ලබා දීමට නොහැකි විය.";
+        console.warn("OpenRouter fallback error:", err?.message || err);
     }
+
+    if (typeof askPollinationsAI === "function") {
+        try {
+            const reply = await askPollinationsAI(messages);
+            if (reply) return reply;
+        } catch (err) {
+            console.error("Pollinations fallback error:", err?.message || err);
+        }
+    }
+
+    return "⚠️ AI service එක දැනට busy/unavailable. පසුව උත්සාහ කරන්න.";
 }
 
 async function startBot() {
