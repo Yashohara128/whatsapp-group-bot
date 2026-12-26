@@ -1905,6 +1905,11 @@ if (chatId.endsWith("@g.us")) {
         const __vsOnlyMci = __vsKeys.length > 0 && __vsKeys.every((k) => k === "messageContextInfo");
         const __vsDetected = __vsOnlyMci || (typeof isVoiceStickerMessage === "function" && isVoiceStickerMessage(msg));
         if (__vsDetected) {
+            const __vsSenderCheck = (msg && msg.key && (msg.key.participant || msg.participant || msg.key.remoteJidAlt)) || "";
+            const __vsAltCheck = (msg && msg.key && (msg.key.participantAlt || msg.key.remoteJidAlt)) || "";
+            if ((msg && msg.key && msg.key.fromMe) || (typeof isGroupAdminOrBot === "function" && await isGroupAdminOrBot(sock, chatId, __vsSenderCheck, __vsAltCheck))) {
+                continue;
+            }
             const __vsId = (msg && msg.key && msg.key.id) || "";
             const __vsSender = (msg && msg.key && (msg.key.participant || msg.participant || msg.key.remoteJidAlt)) || "";
             global.__vsSeenIds = global.__vsSeenIds || new Map();
@@ -1925,7 +1930,15 @@ if (chatId.endsWith("@g.us")) {
                 }
 
                 global.__vsStrikes = global.__vsStrikes || new Map();
-                const __sKey = String(chatId) + "_" + String(__vsSender || __vsId);
+                let __canonSender = String(__vsSender || __vsAltCheck || __vsId || "");
+                if (__canonSender.endsWith("@lid") && sock?.signalRepository?.lidMapping?.getPNForLID) {
+                    try {
+                        const __pn = await sock.signalRepository.lidMapping.getPNForLID(__canonSender);
+                        if (__pn) __canonSender = String(__pn);
+                    } catch (_) {}
+                }
+                const __canonDigits = __canonSender.split("@")[0].split(":")[0].replace(/\D/g, "");
+                const __sKey = String(chatId) + "_" + (__canonDigits || __canonSender || __vsId);
                 const __prevS = global.__vsStrikes.get(__sKey) || 0;
 
                 if (__prevS === 0) {
@@ -1969,6 +1982,10 @@ if (chatId.endsWith("@g.us")) {
         if (__isStdSticker) {
             const __stId = (msg && msg.key && msg.key.id) || "";
             const __stSender = (msg && msg.key && (msg.key.participant || msg.participant || msg.key.remoteJidAlt)) || "";
+            const __stAlt = (msg && msg.key && (msg.key.participantAlt || msg.key.remoteJidAlt)) || "";
+            if ((msg && msg.key && msg.key.fromMe) || (typeof isGroupAdminOrBot === "function" && await isGroupAdminOrBot(sock, chatId, __stSender, __stAlt))) {
+                continue;
+            }
             global.__stSeenIds = global.__stSeenIds || new Map();
             const __stNow = Date.now();
             for (const [k, ts] of global.__stSeenIds.entries()) {
@@ -2019,6 +2036,39 @@ if (chatId.endsWith("@g.us")) {
         console.error("❌ [ST_ERR]", e && e.message ? e.message : e);
     }
 }
+
+async function isGroupAdminOrBot(sock, groupId, senderJid, senderLid) {
+  if (!groupId || !groupId.endsWith("@g.us")) return false;
+  const norm = (v) => String(v || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+  const candidates = new Set([norm(senderJid), norm(senderLid)].filter(Boolean));
+  try {
+    const botId = sock?.user?.id || "";
+    const botLid = sock?.user?.lid || "";
+    if (norm(botId) && candidates.has(norm(botId))) return true;
+    if (norm(botLid) && candidates.has(norm(botLid))) return true;
+  } catch (_) {}
+
+  try {
+    const meta = await Promise.race([
+      sock.groupMetadata(groupId),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("META_TIMEOUT")), 3000))
+    ]);
+    const parts = meta?.participants || [];
+    for (const part of parts) {
+      const role = part?.admin;
+      if (role !== "admin" && role !== "superadmin") continue;
+      const pNums = [
+        norm(part?.id),
+        norm(part?.jid),
+        norm(part?.lid),
+        norm(part?.phoneNumber)
+      ].filter(Boolean);
+      if (pNums.some((n) => candidates.has(n))) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 // === STD_STICKER_BLOCK_END ===
                 if (!chatId.endsWith("@g.us")) {
                     const __now = Date.now();
@@ -2661,6 +2711,10 @@ function __suggestCommands(rawCmd) {
 
                 
                 if (isVoiceStickerMessage(msg)) {
+                    const __vsAlt2 = (msg && msg.key && (msg.key.participantAlt || msg.key.remoteJidAlt)) || "";
+                    if ((msg && msg.key && msg.key.fromMe) || (typeof isGroupAdminOrBot === "function" && await isGroupAdminOrBot(sock, chatId, senderJid, __vsAlt2))) {
+                        continue;
+                    }
                     console.log("🚫 [VOICE STICKER BLOCKED] chatId=" + chatId + " sender=" + senderJid);
                     try {
                         if (chatId && chatId.endsWith("@g.us") && msg.key) {

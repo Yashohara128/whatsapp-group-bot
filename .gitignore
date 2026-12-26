@@ -8,3 +8,18 @@ node_modules/
 .env.*
 auth_info*/
 session*/
+
+# Backup and debug artifacts
+*.bak*
+*.patchbak
+*.zbak
+debug_*.js
+
+# Extra backups, patches, junk & runtime state
+*.before_*
+*.broken_*
+patch*.js
+debug_*.js
+active_groups.json
+blacklist.json
+known_usernames.json
