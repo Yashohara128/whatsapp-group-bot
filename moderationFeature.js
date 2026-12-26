@@ -1,3 +1,54 @@
+
+async function isBotGroupAdminGuard(sock, chatId) {
+  try {
+    if (!sock || typeof sock.groupMetadata !== "function") return false;
+    const meta = await sock.groupMetadata(chatId);
+    const normDigits = (v) => String(v || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+    const botIds = new Set();
+    const botNums = new Set();
+    const addCandidate = (v) => {
+      if (!v) return;
+      const s = String(v).trim();
+      if (!s) return;
+      botIds.add(s);
+      const d = normDigits(s);
+      if (d) botNums.add(d);
+    };
+    addCandidate(sock?.user?.id);
+    addCandidate(sock?.user?.lid);
+    const lidMap = sock?.signalRepository?.lidMapping;
+    if (lidMap) {
+      for (const raw of [sock?.user?.id, sock?.user?.lid]) {
+        if (!raw) continue;
+        try {
+          if (String(raw).endsWith("@lid") && typeof lidMap.getPNForLID === "function") {
+            addCandidate(await lidMap.getPNForLID(raw));
+          } else if (typeof lidMap.getLIDForPN === "function") {
+            addCandidate(await lidMap.getLIDForPN(raw));
+          }
+        } catch (_) {}
+      }
+    }
+    const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+    const me = participants.find((pt) => {
+      const role = pt?.admin ?? pt?.isAdmin ?? pt?.isSuperAdmin;
+      const isAdm = role === "admin" || role === "superadmin" || role === true;
+      if (!isAdm) return false;
+      const fields = [pt?.id, pt?.jid, pt?.lid, pt?.phoneNumber];
+      return fields.some((f) => {
+        if (!f) return false;
+        const s = String(f).trim();
+        if (botIds.has(s)) return true;
+        const d = normDigits(s);
+        return d && botNums.has(d);
+      });
+    });
+    return Boolean(me);
+  } catch (_) {
+    return false;
+  }
+}
+
 const fs = require("fs");
 const path = require("path");
 const { getContentType, jidNormalizedUser } = require("@whiskeysockets/baileys");
@@ -5,7 +56,9 @@ const { getContentType, jidNormalizedUser } = require("@whiskeysockets/baileys")
 const TARGET_GROUP_IDS = [
     "120363427144307038@g.us",
     "120363428845309010@g.us",
-    "120363431402119738@g.us"
+    "120363431402119738@g.us",
+    "120363432175899527@g.us",
+    "120363432480567113@g.us"
 ];
 
 const EXTRA_ADMINS = [
@@ -159,10 +212,12 @@ async function banAndMaybeRemove(sock, groupId, senderJid, reasonText) {
         }
     }
 
+    if (process.env.MODERATION_SAFE_TEST_NOTIFY === "true") {
     await sock.sendMessage(groupId, {
-        text: `🛡️ *[SAFE TEST MODE]* @${num} flagged for: ${reasonText} (Auto-remove is OFF).`,
-        mentions: senderJid ? [senderJid] : []
+      text: `🛡️ *[SAFE TEST MODE]* @${num} flagged for: ${reasonText} (Auto-remove is OFF).`,
+      mentions: senderJid ? [senderJid] : []
     });
+  }
     return false;
 }
 
@@ -249,6 +304,18 @@ function hasSensitiveData(text) {
 }
 
 async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
+  const extraGroups = String(process.env.MODERATION_EXTRA_GROUPS || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const allowedGroups = new Set([...TARGET_GROUP_IDS, ...extraGroups]);
+  if (!groupId || !groupId.endsWith("@g.us") || !allowedGroups.has(groupId)) {
+    return { action: "none", skipped: "not-target-group" };
+  }
+  const botIsAdmin = await isBotGroupAdminGuard(sock, groupId);
+  if (!botIsAdmin) {
+    console.log("[MOD_BOT_ADMIN_WARN]", { groupId, botId: sock?.user?.id, botLid: sock?.user?.lid });
+  }
     cleanExpiredBans();
 
     const senderJid = getSenderJid(msg);
@@ -342,7 +409,8 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
         return true;
     }
 
-    const textLower = String(text || "").toLowerCase();
+    const __rawText = String(text || msg?.message?.conversation || msg?.message?.extendedTextMessage?.text || msg?.message?.ephemeralMessage?.message?.extendedTextMessage?.text || "").trim();
+    const textLower = __rawText.toLowerCase();
     if (!textLower) return false;
 
     // 2. Status mention check
@@ -376,7 +444,7 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
     // 4. Unauthorized / scam / Telegram / WhatsApp group link filter
     const strictLinkRegex =
         /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.(com|lk|org|net|gov|edu|io|me|info|co|biz|xyz|app|dev)(\/[^\s]*)?|chat\.whatsapp\.com\/[^\s]+)/i;
-    if (strictLinkRegex.test(text)) {
+    if (strictLinkRegex.test(text) || /chat\.whatsapp\.com\/|whatsapp\.com\/channel\/|t\.me\//i.test(text)) {
         const isTelegramLink = textLower.includes("t.me/") || textLower.includes("telegram.me/");
         const isWhatsAppGroupLink = textLower.includes("chat.whatsapp.com");
         const isAllowedEdu =
