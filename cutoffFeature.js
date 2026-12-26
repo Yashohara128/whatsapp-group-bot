@@ -214,6 +214,39 @@ async function fetchRecords(forceRefresh = false) {
   }
 }
 
+
+function buildZOnlyReply(z, records) {
+  const valid = records.filter((r) => typeof r.zScore === "number" && Number.isFinite(r.zScore));
+  const stats = calcStats(valid);
+  const below = valid.filter((r) => r.zScore <= z).length;
+  const pct = valid.length ? ((below / valid.length) * 100).toFixed(1) : "0.0";
+  const byCampus = new Map();
+  for (const r of valid) {
+    if (!byCampus.has(r.campus)) byCampus.set(r.campus, []);
+    byCampus.get(r.campus).push(r);
+  }
+  const lines = [...byCampus.entries()]
+    .map(([campus, rows]) => ({ campus, rows, st: calcStats(rows) }))
+    .sort((a, b) => b.rows.length - a.rows.length)
+    .map(({ campus, rows, st }) => {
+      const mark = z >= st.avg ? "✅" : z >= st.min ? "🟡" : "❌";
+      return `• ${mark} *${campus}* _(n = ${rows.length})_ Avg: \`${fmt(st.avg)}\` | Min: \`${fmt(st.min)}\``;
+    });
+  return [
+    "📈 *IFSLS Z-Score Peer Check*",
+    "━━━━━━━━━━━━━━━━━━━━━━",
+    `• *Your Z-Score:* \`${fmt(z)}\``,
+    `• *Percentile (vs peers):* \`${pct}%\` (${below}/${valid.length} records below or equal)`,
+    `• *All-Island Avg:* \`${fmt(stats.avg)}\` | *Min:* \`${fmt(stats.min)}\` | *Max:* \`${fmt(stats.max)}\``,
+    "",
+    "🏫 *Campus Comparison:*",
+    "✅ above avg | 🟡 above min | ❌ below min",
+    ...lines,
+    "",
+    "⚠️ _Live peer-submitted Google Sheet data. Always verify with official MOHE/IFSLS guidelines._",
+  ].join("\n");
+}
+
 async function buildCutoffReply(query = "") {
   const qRaw = String(query || "").trim();
   if (!qRaw) {
@@ -227,16 +260,23 @@ async function buildCutoffReply(query = "") {
       "⚠️ _Realtime peer-submitted data reference only; not an official cutoff._"
     ].join("\n");
   }
-  const q = String(query || "").trim().toLowerCase();
+  let q = String(query || "").trim().toLowerCase();
+  let studentZ = null;
+  const zMatch = q.match(/^(.*?)[\s,]+([+-]?\d+(?:[.,]\d+)?)$/) || q.match(/^([+-]?\d+(?:[.,]\d+)?)$/);
+  if (zMatch) {
+    const maybeZ = toNumberOrNull(String(zMatch[zMatch.length - 1]).replace(",", "."));
+    if (maybeZ !== null && maybeZ >= -3 && maybeZ <= 3) {
+      studentZ = maybeZ;
+      q = zMatch.length > 2 ? zMatch[1].trim() : "";
+    }
+  }
   const { records, meta } = await fetchRecords(true);
+  if (studentZ !== null && !q) return buildZOnlyReply(studentZ, records);
 
+  const norm = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const filtered = q
     ? records.filter((r) =>
-        [r.campus, r.instituteNew, r.campusOld, r.degree, r.stream, r.intake]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(q)
+        norm([r.campus, r.instituteNew, r.campusOld, r.degree, r.stream, r.intake].filter(Boolean).join(" ")).includes(norm(q))
       )
     : records;
 
@@ -254,7 +294,7 @@ async function buildCutoffReply(query = "") {
   const allStats = calcStats(records);
   const fStats = calcStats(filtered);
   const intakeLabel = filtered.find((r) => r.intake)?.intake || "N/A";
-  const campusLabel = q ? query.toUpperCase() : "All Live Records";
+  const campusLabel = q ? q.toUpperCase() : "All Live Records";
 
   const byDegree = new Map();
   for (const r of filtered) {
@@ -274,6 +314,7 @@ async function buildCutoffReply(query = "") {
       const otherPct = ((other / rows.length) * 100).toFixed(1);
       return [
         `*${idx + 1}. ${deg}* _(n = ${rows.length})_`,
+        ...(studentZ !== null ? [`   • *Status:* ${studentZ >= st.avg ? "✅ *OK — Strong Match*" : studentZ >= st.min ? "✅ *OK — Eligible*" : studentZ >= st.min - 0.05 ? "🟡 *Borderline*" : "❌ *Below Recorded Min*"}`] : []),
         `   • *Streams:* ${streams.join(", ") || "Not specified"}`,
         `   • *Avg:* \`${fmt(st.avg)}\` | *Min:* \`${fmt(st.min)}\` | *Max:* \`${fmt(st.max)}\``,
         `   • *1st Choice:* ✅ \`${yesPct}%\` (${yes}/${rows.length}) | *Other:* ⚠️ \`${otherPct}%\` (${other}/${rows.length})`,
@@ -291,7 +332,7 @@ async function buildCutoffReply(query = "") {
     "🎓 *IFSLS Z-Score & Campus Cutoff Analytics*",
     "━━━━━━━━━━━━━━━━━━━━━━",
     `🏫 *Campus / Filter:* ${campusLabel}`,
-    `📌 *Intake:* ${intakeLabel} | 👥 *Total Records:* ${filtered.length}`,
+    `📌 *Intake:* ${intakeLabel} | 👥 *Total Records:* ${filtered.length}${studentZ !== null ? ` | 🧮 *Your Z-Score:* \`${fmt(studentZ)}\`` : ""}`,
     "",
     "🏛️ *Campus / Selection Z-Score Summary (All Degrees):*",
     `• *Average Z-Score:* \`${fmt(fStats.avg)}\``,
@@ -310,7 +351,7 @@ async function buildCutoffReply(query = "") {
     "⚠️ _Live peer-submitted Google Sheet data. Always verify with official MOHE/IFSLS guidelines._",
   ].join("\n");
 
-  return out.length > 3900 ? out.slice(0, 3850) + "\n... (truncated for WhatsApp limit)" : out;
+  return out.length > 12000 ? out.slice(0, 11900) + "\n... (truncated for WhatsApp limit)" : out;
 }
 
 async function buildZCheckReply(rawZ) {
@@ -321,6 +362,7 @@ async function buildZCheckReply(rawZ) {
   const { records, meta } = await fetchRecords(true);
   if (!records.length) return "No live sheet records available.";
 
+  return buildZOnlyReply(z, records);
   const below = records.filter((r) => r.zScore <= z).length;
   const pct = ((below / records.length) * 100).toFixed(1);
   const stats = calcStats(records);
