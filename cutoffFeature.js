@@ -67,7 +67,8 @@ function toNumberOrNull(val) {
 function normalizeCampusName(raw) {
   const s = String(raw || "").replace(/\s+/g, " ").trim();
   if (!s) return "";
-  if (/^SLITT\b/i.test(s)) return s.replace(/^SLITT\b/i, "SLIIT");
+  if (/^SLITT\b/i.test(s)) return s.replace(/^SLITT\b/i, "SLIIT").replace(/\s*-\s*/g, " - ");
+  return s.replace(/\s*-\s*/g, " - ");
   return s;
 }
 
@@ -297,14 +298,16 @@ async function buildCutoffReply(query = "") {
   const campusLabel = q ? q.toUpperCase() : "All Live Records";
 
   const byDegree = new Map();
+  const branchNames = [...new Set(filtered.map((r) => r.campus).filter(Boolean))];
+  const multiBranch = branchNames.length > 1;
   for (const r of filtered) {
-    const key = r.degree || "N/A";
+    const key = multiBranch ? `${r.campus} — ${r.degree || "N/A"}` : (r.degree || "N/A");
     if (!byDegree.has(key)) byDegree.set(key, []);
     byDegree.get(key).push(r);
   }
 
   const degreeLines = [...byDegree.entries()]
-    .sort((a, b) => b[1].length - a[1].length)
+    .sort((a, b) => multiBranch ? (a[0].localeCompare(b[0]) || b[1].length - a[1].length) : b[1].length - a[1].length)
     .map(([deg, rows], idx) => {
       const st = calcStats(rows);
       const streams = [...new Set(rows.map((r) => r.stream).filter(Boolean))];
@@ -321,6 +324,16 @@ async function buildCutoffReply(query = "") {
       ].join("\n");
     });
 
+  const branchLines = multiBranch ? branchNames.sort().map((campus) => {
+    const rows = filtered.filter((r) => r.campus === campus);
+    const st = calcStats(rows);
+    const yes = rows.filter((r) => r.firstChoice === true).length;
+    return [
+      `*${campus}* _(n = ${rows.length})_`,
+      `   • *Avg:* \`${fmt(st.avg)}\` | *Min:* \`${fmt(st.min)}\` | *Max:* \`${fmt(st.max)}\``,
+      `   • *1st Choice:* ✅ \`${((yes / rows.length) * 100).toFixed(1)}%\` (${yes}/${rows.length})`,
+    ].join("\n");
+  }) : [];
   const totalYes = filtered.filter((r) => r.firstChoice === true).length;
   const totalOther = filtered.length - totalYes;
   const yesStats = calcStats(filtered.filter((r) => r.firstChoice === true));
@@ -339,6 +352,7 @@ async function buildCutoffReply(query = "") {
     `• *Minimum Z-Score:* \`${fmt(fStats.min)}\``,
     `• *Maximum Z-Score:* \`${fmt(fStats.max)}\``,
     `• *All-Island Peer Average:* \`${fmt(allStats.avg)}\` _(n = ${allStats.count})_`,
+    ...(multiBranch ? ["", "🏢 *Branch Breakdown:*", "━━━━━━━━━━━━━━━━━━━━━━", branchLines.join("\n\n")] : []),
     "",
     "📚 *Degrees & Peer Z-Score Breakdown:*",
     "━━━━━━━━━━━━━━━━━━━━━━",
