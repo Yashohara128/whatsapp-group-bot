@@ -3,10 +3,10 @@ function randomBetweenMs(minMs, maxMs) {
 }
 
 function getRandomWelcomeJoinDelayMs() {
-  return randomBetweenMs(15 * 60 * 1000, 25 * 60 * 1000);
+  return randomBetweenMs(3 * 60 * 1000, 5 * 60 * 1000);
 }
 function getRandomWelcomeRestGapMs() {
-  return randomBetweenMs(12 * 60 * 1000, 20 * 60 * 1000);
+  return randomBetweenMs(3 * 60 * 1000, 5 * 60 * 1000);
 }
 
 const fs = require("fs");
@@ -336,6 +336,33 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
     if (!sock || !sock.user || (typeof wsState === "number" && wsState !== 1)) {
         return;
     }
+    if (list.length > 10) {
+        for (let i = 0; i < list.length; i += 10) {
+            await sendWelcomeInboxToUsers(sock, list.slice(i, i + 10), checkBlacklistFn);
+            if (i + 10 < list.length) await new Promise((r) => setTimeout(r, 60000 + Math.floor(Math.random() * 30000)));
+        }
+        return;
+    }
+    if (list.length > 1 && list[0] && list[0].groupId && list.every((x) => x.groupId === list[0].groupId)) {
+        const gid = list[0].groupId;
+        const tags = []; const mentions = [];
+        for (const u of list) {
+            if (checkBlacklistFn && checkBlacklistFn(u.jid)) continue;
+            const tj = u && u.jid ? String(u.jid) : (u && u.digits ? String(u.digits) + "@lid" : null);
+            if (!tj) continue;
+            const idn = await resolveWelcomeIdentity(sock, u, tj);
+            const digs = String(idn.fallbackDigits || "").replace(/\D/g, "");
+            if (digs) tags.push("@" + digs);
+            if (idn.mentionJid) mentions.push(idn.mentionJid);
+        }
+        if (tags.length) {
+            const w = buildWelcomeForUser(tags.join(", "), false, gid);
+            const text = w.firstMsg + (w.secondMsg ? String.fromCharCode(10,10) + w.secondMsg : "");
+            await sock.sendMessage(gid, { text, mentions });
+            console.log("👋 [WELCOME GROUP BATCH SENT] Group:", gid, "| Count:", tags.length);
+        }
+        return;
+    }
     for (const u of list) {
         if (checkBlacklistFn && checkBlacklistFn(u.jid)) continue;
         const targetJid = u && u.jid ? String(u.jid) : (u && u.digits ? String(u.digits) + "@lid" : null);
@@ -449,6 +476,7 @@ async function flushWelcomeBatches(sock) {
     for (const [groupId, usersMap] of pendingWelcomeByGroup.entries()) {
         if (!usersMap || usersMap.size === 0) continue;
 
+        const readyUsers = [];
         for (const [userKey, userObj] of Array.from(usersMap.entries())) {
             const joinedAt = (userObj && typeof userObj.joinedAt === "number")
                 ? userObj.joinedAt
@@ -458,18 +486,19 @@ async function flushWelcomeBatches(sock) {
                 continue;
             }
 
+            if (readyUsers.length >= 10) break;
+            readyUsers.push(userObj);
             usersMap.delete(userKey);
-            if (usersMap.size === 0) {
-                pendingWelcomeByGroup.delete(groupId);
-            }
-
-            if (blFn && blFn(userObj?.jid)) {
-                continue;
-            }
-
-            await sendWelcomeInboxToUsers(sock, [userObj], blFn);
+        }
+        if (usersMap.size === 0) pendingWelcomeByGroup.delete(groupId);
+        const filtered = readyUsers.filter((u) => !(blFn && blFn(u?.jid)));
+        if (filtered.length) {
+            await sendWelcomeInboxToUsers(sock, filtered, blFn);
             global.__lastWelcomeSentAt = Date.now();
             return;
+        }
+        if (readyUsers.length) return;
+        if (false) {
         }
     }
 }
