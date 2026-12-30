@@ -99,6 +99,7 @@ function buildWelcomeForUser(displayLabel, useAtPrefix = true, groupId = "") {
     const cleanLabel = String(displayLabel || "student").trim();
     const greetingTarget = useAtPrefix ? ("@" + cleanLabel.replace(/^@+/, "")) : ("*" + cleanLabel + "*");
     if (groupId === "120363414040150306@g.us") { const __tpl="📣 *Welcome to IFSLS Appeal Group* 📣\n\n👋 ආයුබෝවන් {name},\n\nමේ group එක Appeal සම්බන්ධ updates සහ සාකච්ඡා සඳහා විතරයි.\n\n🗓️ *Appeal Open:* 01.01.2027\n⏰ *Appeal Deadline:* 31.01.2027\n\n📧 Appeal procedure එක ඔයාගේ *personal mail* එකට එනවා. ඒක ගැන අවධානයෙන් ඉන්න, mail එක miss කරගන්න එපා. Spam / Junk folder එකත් check කරන්න.\n\n📊 මේ group එකේ bot ගෙන් වැඩ කරන්නේ මේ commands විතරයි:\n- */cutoff* - campus එකක cutoff බලන්න\n  උදා: /cutoff sliit\n- */cutoff* Z-score එකත් එක්ක\n  උදා: /cutoff sliit 1.2\n- */zcheck* - ඔයාගේ Z-score එක check කරන්න\n\n⚠️ කරුණාකර group එකේ spam, අනවශ්‍ය links දාන්න එපා.\nප්‍රශ්නයක් තියනවා නම් admins ලට කියන්න.\n\n🤖 _System Generated Message. Please do not reply._"; return { firstMsg: __tpl.replace("{name}", greetingTarget), secondMsg: "" }; }
+    if (groupId === "120363432480567113@g.us" || groupId === "120363432175899527@g.us") { const __tpl12="🎓✨ *WELCOME TO IFSLS* ✨🎓\n*12th INTAKE MAIN GROUP*\n\n👋 Hello / ආයුබෝවන් {name}\n\nPlease follow these guidelines to maintain a good learning environment.\nකරුණාකර සමූහයේ යහපැවැත්ම උදෙසා පහත නීති පිළිපදින්න.\n\n━━━━━━━━━━━━━━━\n📌 *GROUP RULES / නීති මාලාව*\n━━━━━━━━━━━━━━━\n1️⃣ Be respectful to everyone.\nසියලුම සාමාජිකයින්ට ගෞරවයෙන් සලකන්න.\n\n2️⃣ 🚫 No spamming or flooding.\nඅනවශ්‍ය පණිවිඩ යැවීමෙන් වළකින්න.\n\n3️⃣ 🚫 No unauthorized links.\nවෙනත් WhatsApp / Telegram / business links තහනම්. අධ්‍යාපනික links වලට විතරක් අවසරයි.\n\n4️⃣ 🚫 Stickers සහ GIFs දාන්න එපා.\nNo stickers or GIFs allowed in the group.\n\n5️⃣ 👤 එක number එකකින් ඉන්න පුළුවන් එක group එකක විතරයි.\nඒ number එක අනිත් group එකකත් හිටියොත් system එකෙන් auto remove වෙනවා.\n\n6️⃣ 🇱🇰 +94 numbers විතරයි allow කරන්නේ.\nවෙනත් රටවල numbers system එකෙන් auto remove වෙනවා.\n\n7️⃣ 🎓 ප්‍රශ්න තියනවා නම් admins ලව සම්බන්ධ කරගන්න.\n\n⚠️ Rules කැඩුවොත් system එකෙන් auto permanent ban වෙනවා.\n\n━━━━━━━━━━━━━━━\n🤖 *SMART BOT COMMANDS*\n━━━━━━━━━━━━━━━\nGroup එක ඇතුළේ command එක type කරලා send කරන්න.\n⚠️ මේ number එකට direct message එවන්න එපා.\n\n📚 *තොරතුරු*\n▸ */menu* - සියලුම commands\n▸ */about* - IFSLS ගැන\n▸ */faq-si* | */faq-en* - නිතර අසන ප්‍රශ්න\n▸ */eligibility* - සුදුසුකම්\n▸ */stipend* - ශිෂ්‍යාධාර දීමනා\n▸ */conditions* - පිළිපැදිය යුතු නීති\n\n📝 *අයදුම් කිරීම*\n▸ */applysteps* - අයදුම් කරන පියවර\n▸ */afterapplysteps* - අයදුම් කිරීමෙන් පසු\n▸ */applycenters* - අයදුම් මධ්‍යස්ථාන\n▸ */ministrycontact* - Ministry contact\n▸ */ugccancel* - UGC registration cancel\n\n🎓 *Campus සහ Z-Score*\n▸ */cutoff* - Z-score අනුව campus තෝරගන්න\n▸ */campusesweb* - official campus websites\n▸ Campus එකේ නමට කලින් / දාන්න\n  උදා: */sliit* */nsbm* */cinec*\n\n💻 *අමතර*\n▸ */laptopguide* - AI laptop guide\n▸ */jobs* - internships සහ jobs\n▸ */boarding* - බෝඩිම් / accommodation\n\n📄 *Guide Books*\n🇱🇰 */guidepdf-si*  🌍 */guidepdf-ta*  🇬🇧 */guidepdf-en*\n\n💡 දැන්ම group එකට ගිහින් */menu* කියලා type කරලා බලන්න 😎\n\n━━━━━━━━━━━━━━━\n📞 *ADMINS & CONTACTS*\n━━━━━━━━━━━━━━━\n🛠️ *AI Agent Programmer*\n▸ Yasho — 076 206 8122\n\n🎓 *SLIIT Campus*\n▸ Chathuranga — 076 120 0261\n▸ Yasiru — 071 087 5268\n▸ Vidushi — 078 621 5746\n▸ Manuja — 078 532 5617\n▸ Rusindu — 075 113 2588\n\n🎓 *Horizon Campus*\n▸ Yasho — 076 206 8122\n▸ Lahiru — 077 375 1413\n\n🎓 *CINEC Campus*\n▸ Isuru — 076 063 0712\n\n🎓 *SLTC Campus*\n▸ Suwani — 071 197 2394\n\n🎓 *NSBM Campus*\n▸ Maleesha Amashan — 071 104 6155\n\nThank you! / ස්තූතියි! 🙏\n🤖 _System Generated Message. Please do not reply._"; return { firstMsg: __tpl12.replace("{name}", greetingTarget), secondMsg: "" }; }
     const firstMsg =
         "🎓 *Welcome to IFSLS 11th INTAKE MAIN GROUP* 🎓\n\n" +
         "👋 Hello / ආයුබෝවන් " + greetingTarget + ",\n\n" +
@@ -1678,7 +1679,12 @@ function __saveActiveGroupsCache(sock) {
                     (d2 && (knownAdmins.digits.has(d2) || knownAdmins.lids.has(d2)));
                 if (isAdminUser) continue;
 
-                const alreadyInOtherGroup = groupId !== "120363414040150306@g.us" && (
+                const __adminDigits = new Set(["94762068122","94761200261","94710875268","94786215746","94785325617","94751132588","94773751413","94760630712","94711972394","94711046155"]);
+                const __pnDigits = String((pt && pt.phoneNumber) || "").replace(/\D/g, "");
+                const __authorDigits = String(event.authorPn || event.author || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+                const __addedByAdmin = __adminDigits.has(__authorDigits) || extraAdminDigitsSet.has(__authorDigits) || currentGroupAdmins.digits.has(__authorDigits) || currentGroupAdmins.lids.has(__authorDigits) || knownAdmins.digits.has(__authorDigits) || knownAdmins.lids.has(__authorDigits);
+                const __isListedAdmin = __adminDigits.has(d1) || __adminDigits.has(d2) || __adminDigits.has(__pnDigits);
+                const alreadyInOtherGroup = groupId !== "120363414040150306@g.us" && !__addedByAdmin && !__isListedAdmin && (
                     (rawJid && otherGroupMembers.jids.has(rawJid)) ||
                     (rawLid && otherGroupMembers.jids.has(rawLid)) ||
                     (d1 && (otherGroupMembers.digits.has(d1) || otherGroupMembers.lids.has(d1))) ||
@@ -1711,7 +1717,25 @@ function __saveActiveGroupsCache(sock) {
             }
 
             const WELCOME_MS = 30 * 60 * 1000;
-            global.__ifslsWelcomeQueue = global.__ifslsWelcomeQueue || new Map();
+            if (!global.__ifslsWelcomeQueue) {
+                global.__ifslsWelcomeQueue = new Map();
+                try {
+                    const __fs = require("fs");
+                    const __data = JSON.parse(__fs.readFileSync("welcome_queue.json", "utf8"));
+                    for (const [__gid, __users] of Object.entries(__data)) {
+                        global.__ifslsWelcomeQueue.set(__gid, new Map(Object.entries(__users)));
+                    }
+                    console.log("♻️ [WELCOME QUEUE RESTORED]", [...global.__ifslsWelcomeQueue.values()].reduce((a,m)=>a+m.size,0), "pending");
+                } catch (_) {}
+            }
+            global.__saveWelcomeQueue = () => {
+                try {
+                    const __fs = require("fs");
+                    const __obj = {};
+                    for (const [__gid, __m] of global.__ifslsWelcomeQueue.entries()) __obj[__gid] = Object.fromEntries(__m);
+                    __fs.writeFileSync("welcome_queue.json", JSON.stringify(__obj));
+                } catch (_) {}
+            };
             const qMap = global.__ifslsWelcomeQueue;
 
             const extractJid = (part) => {
@@ -1746,7 +1770,7 @@ function __saveActiveGroupsCache(sock) {
                             const queuedAt = typeof u.queuedAt === "number" ? u.queuedAt : (now - THIRTY_MIN_MS);
                             if (now - queuedAt >= THIRTY_MIN_MS) {
                                 u.groupId = u.groupId || gid; readyList.push(u);
-                                usersMap.delete(key);
+                                usersMap.delete(key); if (global.__saveWelcomeQueue) global.__saveWelcomeQueue();
                             }
                         }
                         if (readyList.length === 0) continue;
@@ -1835,7 +1859,7 @@ function __saveActiveGroupsCache(sock) {
                 if (!groupQueue.has(key)) {
                     groupQueue.set(key, { jid, digits, groupId, addedAt: Date.now() , queuedAt: Date.now() });
             console.log("📥 [JOIN_QUEUE] group=" + groupId + " size=" + groupQueue.size + " at=" + new Date().toISOString());
-                    queuedCount++;
+                    queuedCount++; if (global.__saveWelcomeQueue) global.__saveWelcomeQueue();
                 }
             }
 
