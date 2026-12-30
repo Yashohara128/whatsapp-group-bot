@@ -1471,6 +1471,30 @@ async function startBot() {
 
     sock.ev.on("connection.update", (update) => {
         const { connection, lastDisconnect, qr } = update;
+        if (connection === "open") {
+            global.__welcomeSock = sock;
+            if (!global.__ifslsWelcomeQueue) {
+                global.__ifslsWelcomeQueue = new Map();
+                try {
+                    const __d = JSON.parse(require("fs").readFileSync("welcome_queue.json", "utf8"));
+                    for (const [__g, __u] of Object.entries(__d)) global.__ifslsWelcomeQueue.set(__g, new Map(Object.entries(__u)));
+                } catch (_) {}
+            }
+            global.__saveWelcomeQueue = () => { try { const __o = {}; for (const [__g, __m] of global.__ifslsWelcomeQueue.entries()) __o[__g] = Object.fromEntries(__m); require("fs").writeFileSync("welcome_queue.json", JSON.stringify(__o)); } catch (_) {} };
+            if (!global.__ifslsWelcomeTimer) {
+                global.__ifslsWelcomeTimer = setInterval(async () => {
+                    const __now = Date.now();
+                    for (const [__gid, __users] of global.__ifslsWelcomeQueue.entries()) {
+                        const __ready = [];
+                        for (const [__k, __u] of __users.entries()) {
+                            if (__now - (__u.queuedAt || 0) >= 30 * 60 * 1000) { __u.groupId = __u.groupId || __gid; __ready.push(__u); __users.delete(__k); }
+                        }
+                        if (__ready.length) { global.__saveWelcomeQueue(); await sendWelcomeInboxToUsers(sock, __ready, null); }
+                    }
+                }, 60 * 1000);
+                console.log("⏰ [WELCOME TIMER STARTED]");
+            }
+        }
 
         if (qr) {
             console.log("📱 Scan this QR code with WhatsApp:");
@@ -1856,7 +1880,9 @@ function __saveActiveGroupsCache(sock) {
                 if (checkBlacklisted(jid)) continue;
                 const digits = extractDigits(jid);
                 const key = digits || jid;
-                if (!groupQueue.has(key)) {
+                let __alreadyQueued = false;
+                for (const __m of qMap.values()) { if (__m.has(key)) __alreadyQueued = true; }
+                if (!groupQueue.has(key) && !__alreadyQueued) {
                     groupQueue.set(key, { jid, digits, groupId, addedAt: Date.now() , queuedAt: Date.now() });
             console.log("📥 [JOIN_QUEUE] group=" + groupId + " size=" + groupQueue.size + " at=" + new Date().toISOString());
                     queuedCount++; if (global.__saveWelcomeQueue) global.__saveWelcomeQueue();
@@ -2640,7 +2666,7 @@ const __isDirectCutoffOrZcheck = (__directCmd === "/cutoff" || __directCmd === "
                     if (typeof buildBotStatusReport === "function") {
                         const report = buildBotStatusReport({
                             targetGroupsCount: TARGET_GROUP_IDS.length,
-                            welcomeQueueLength: Array.from(pendingWelcomeByGroup.values()).reduce((acc, m) => acc + m.size, 0),
+                            welcomeQueueLength: (() => { try { const q = global.__ifslsWelcomeQueue; if (q && q.size) return Array.from(q.values()).reduce((a, m) => a + m.size, 0); const d = JSON.parse(require("fs").readFileSync("welcome_queue.json", "utf8")); return Object.values(d).reduce((a, u) => a + Object.keys(u).length, 0); } catch (_) { return 0; } })(),
                             blacklistedUsers
                         });
                         await replyText(report);
