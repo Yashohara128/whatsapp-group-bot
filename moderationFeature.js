@@ -78,7 +78,8 @@ const EXTRA_ADMINS = [
     "94786215746",
     "94764466939",
     "185126747156564",
-    "168182413316185"
+    "168182413316185",
+    "94711046155"
 ];
 
 // Test karana kota false thiyala warnings/logs/delete/broadcast balanna;
