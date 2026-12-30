@@ -366,7 +366,7 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
                 console.error("❌ [WELCOME FALLBACK ERROR]:", gErr.message);
             }
         }
-        await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 45000 + Math.floor(Math.random() * 45000)));
     }
 }
 
@@ -1740,12 +1740,12 @@ function __saveActiveGroupsCache(sock) {
                 global.__ifslsWelcomeTimer = setInterval(async () => {
                     const THIRTY_MIN_MS = 30 * 60 * 1000;
                     const now = Date.now();
-                    for (const [, usersMap] of qMap.entries()) {
+                    for (const [gid, usersMap] of qMap.entries()) {
                         const readyList = [];
                         for (const [key, u] of usersMap.entries()) {
                             const queuedAt = typeof u.queuedAt === "number" ? u.queuedAt : (now - THIRTY_MIN_MS);
                             if (now - queuedAt >= THIRTY_MIN_MS) {
-                                readyList.push(u);
+                                u.groupId = u.groupId || gid; readyList.push(u);
                                 usersMap.delete(key);
                             }
                         }
@@ -1833,7 +1833,7 @@ function __saveActiveGroupsCache(sock) {
                 const digits = extractDigits(jid);
                 const key = digits || jid;
                 if (!groupQueue.has(key)) {
-                    groupQueue.set(key, { jid, digits, addedAt: Date.now() , queuedAt: Date.now() });
+                    groupQueue.set(key, { jid, digits, groupId, addedAt: Date.now() , queuedAt: Date.now() });
             console.log("📥 [JOIN_QUEUE] group=" + groupId + " size=" + groupQueue.size + " at=" + new Date().toISOString());
                     queuedCount++;
                 }
