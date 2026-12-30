@@ -95,9 +95,10 @@ async function handleNonSriLankanOnGroupAdd(sock, groupId, participants) {
     return kickedSet;
 }
 
-function buildWelcomeForUser(displayLabel, useAtPrefix = true) {
+function buildWelcomeForUser(displayLabel, useAtPrefix = true, groupId = "") {
     const cleanLabel = String(displayLabel || "student").trim();
     const greetingTarget = useAtPrefix ? ("@" + cleanLabel.replace(/^@+/, "")) : ("*" + cleanLabel + "*");
+    if (groupId === "120363414040150306@g.us") { const __tpl="📣 *Welcome to IFSLS Appeal Group* 📣\n\n👋 ආයුබෝවන් {name},\n\nමේ group එක Appeal සම්බන්ධ updates සහ සාකච්ඡා සඳහා විතරයි.\n\n🗓️ *Appeal Open:* 01.01.2027\n⏰ *Appeal Deadline:* 31.01.2027\n\n📧 Appeal procedure එක ඔයාගේ *personal mail* එකට එනවා. ඒක ගැන අවධානයෙන් ඉන්න, mail එක miss කරගන්න එපා. Spam / Junk folder එකත් check කරන්න.\n\n📊 මේ group එකේ bot ගෙන් වැඩ කරන්නේ මේ commands විතරයි:\n- */cutoff* - campus එකක cutoff බලන්න\n  උදා: /cutoff sliit\n- */cutoff* Z-score එකත් එක්ක\n  උදා: /cutoff sliit 1.2\n- */zcheck* - ඔයාගේ Z-score එක check කරන්න\n\n⚠️ කරුණාකර group එකේ spam, අනවශ්‍ය links දාන්න එපා.\nප්‍රශ්නයක් තියනවා නම් admins ලට කියන්න.\n\n🤖 _System Generated Message. Please do not reply._"; return { firstMsg: __tpl.replace("{name}", greetingTarget), secondMsg: "" }; }
     const firstMsg =
         "🎓 *Welcome to IFSLS 11th INTAKE MAIN GROUP* 🎓\n\n" +
         "👋 Hello / ආයුබෝවන් " + greetingTarget + ",\n\n" +
@@ -341,13 +342,13 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
 
         const { userName, fallbackDigits, mentionJid } = await resolveWelcomeIdentity(sock, u, targetJid);
         const dmLabel = userName || fallbackDigits;
-        const { firstMsg, secondMsg } = buildWelcomeForUser(dmLabel, !userName);
+        const { firstMsg, secondMsg } = buildWelcomeForUser(dmLabel, !userName, u.groupId);
 
         let delivered = false;
         try {
             await sock.sendMessage(targetJid, { text: firstMsg });
             await new Promise((r) => setTimeout(r, 2500));
-            await sock.sendMessage(targetJid, { text: secondMsg });
+            if (secondMsg) await sock.sendMessage(targetJid, { text: secondMsg });
             console.log("📩 [WELCOME DM SENT] To:", targetJid, "| Name:", userName || "(none)", "| Fallback:", fallbackDigits);
             delivered = true;
         } catch (err) { // WELCOME_WS_CLOSED_BREAK
@@ -357,7 +358,7 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
  }
         if (!delivered && u && u.groupId) {
             try {
-                const { firstMsg: grpFirst, secondMsg: grpSecond } = buildWelcomeForUser(fallbackDigits, true);
+                const { firstMsg: grpFirst, secondMsg: grpSecond } = buildWelcomeForUser(fallbackDigits, true, u.groupId);
                 const mentionText = grpFirst + "\n\n" + grpSecond;
                 await sock.sendMessage(u.groupId, { text: mentionText, mentions: [mentionJid] });
                 console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| Mention:", mentionJid, "| Name:", userName || "(none)");
@@ -757,6 +758,7 @@ const TARGET_GROUP_IDS = [
     "120363431402119738@g.us",
     "120363432175899527@g.us",
     "120363432480567113@g.us",
+    "120363414040150306@g.us",
 ];
 
 const ifslsAnswers = {
@@ -783,7 +785,8 @@ const ifslsAnswers = {
                 "• IT (විද්‍යාවේදී) - රු. 800,000",
     "/repayment": "⏳ *ණය ආපසු ගෙවීම:*\nඋපාධිය අවසන් වී වසරක (1 year) සහන කාලයක් හිමි වේ. ඉන්පසු වසර 7කින් හෝ 8කින් සමාන වාරික වශයෙන් ණය මුදල ගෙවා නිම කළ යුතුය. (සම්පූර්ණ ණය කාලය වසර 12කි).",
     "/disqualified": "❌ *අයදුම් කළ නොහැක්කේ කාටද?*\nරජයේ කැම්පස් (UGC) සඳහා තේරී පත්වී ඇති/ලියාපදිංචි වී ඇති සිසුන්, විද්‍යාපීඨ (College of Education), HND වැනි වසර 2කට වැඩි රජයේ ඩිප්ලෝමා සඳහා තේරී ඇති සිසුන්ට අයදුම් කළ නොහැක.",
-    "/guarantors": "✍️ *ඇපකරුවන්:*\nපළමු ඇපකරු ලෙස මව, පියා හෝ නීත්‍යානුකූල භාරකරු අත්සන් කළ යුතු අතර, දෙවන ඇපකරු ලෙස සමීප ඥාතියෙකු අත්සන් කළ යුතුය.",
+    "/guarantors": "✍️ *IFSLS ඇපකරුවන්*\n*Guarantors*\n━━━━━━━━━━━━━━━━━━\n\n🇱🇰 *සිංහල*\n\n👥 ඇපකරුවන් *දෙන්නෙක්* අවශ්‍යයි\n\n1️⃣ *1st Guarantor*\nඅම්මා / තාත්තා / භාරකරු\n\n2️⃣ *2nd Guarantor*\nසමීප ඥාතියෙක්\n\n✍️ දෙන්නාම bank loan agreement එකට අත්සන් කළ යුතුයි.\n\nℹ️ 9th intake එකේ සිට 2nd guarantor ලෙස සමීප ඥාතියෙක් ඉදිරිපත් කිරීමට අවස්ථාව දී ඇතත්, ආදායම සම්බන්ධ කොන්දේසිය අදාළ bank එක අනුව වෙනස් විය හැක.\n\n━━━━━━━━━━━━━━━━━━\n\n🇬🇧 *English*\n\n👥 *Two guarantors* are required\n\n1️⃣ *1st Guarantor*\nMother / Father / Guardian\n\n2️⃣ *2nd Guarantor*\nA close relative\n\n✍️ Both must sign the bank loan agreement.\n\nℹ️ From the 9th intake, a close relative may be presented as the 2nd guarantor. However, the income requirement may depend on the respective bank.\n\n━━━━━━━━━━━━━━━━━━\n\n📌 *Official Note — MOHE*\n\n【entity-Ministry of Education¦canonical_name=Ministry of Education】 recommends selected students to Banks to grant loans and the students should submit their loan application with two guarantors.\n\n- First guarantor is one of the parents or guardian\n- Second guarantor should be a person with income acceptable by the Bank\n- Payments will be done semester wise as per the recommendation of the 【entity-Ministry of Education¦canonical_name=Ministry of Education】 considering the progress of studies\n\n━━━━━━━━━━━━━━━━━━\n\n📌 *නිල සටහන*\n\nඅධ්‍යාපන අමාත්‍යාංශය තෝරාගත් සිසුන් ණය ලබාදීම සඳහා බැංකු වෙත නිර්දේශ කරන අතර, සිසුන් ඇපකරුවන් දෙදෙනෙකු සමඟ ණය අයදුම්පත ඉදිරිපත් කළ යුතුය.\n\n- පළමු ඇපකරු මව, පියා හෝ භාරකරු විය යුතුය\n- දෙවන ඇපකරු බැංකුව පිළිගන්නා ආදායමක් ඇති අයෙකු විය යුතුය\n- අධ්‍යයන ප්‍රගතිය සලකා බලා, අධ්‍යාපන අමාත්‍යාංශයේ නිර්දේශය අනුව අර්ධ වාර්ෂිකව ගෙවීම් සිදු කරනු ලැබේ\n\n━━━━━━━━━━━━━━━━━━\n⚠️ _ඇපකරුවන් පිළිගැනීම bank එකේ සහ MOHE එකේ අවසාන තීරණය අනුව වෙනස් විය හැක._",
+    "/gform": "📝 *IFSLS Cutoff Google Form*\n━━━━━━━━━━━━━━━━━━\n\n🎉 දැනටමත් *students 420 දෙනෙක්* submit කරලා තියනවා!\n\nඔයත් submit කරොත් තමයි /cutoff එකේ data හරියටම, live update වෙන්නේ. ඔයාගේ එක detail එකක් නිසා තව කෙනෙක්ට campus එකක් select කරගන්න ලොකු උදව්වක් වෙනවා ❤️\n\n👇 ඔයාගේ Z-score එකයි, select වුණු campus / degree එකයි මෙතනින් දාන්න:\n\n🔗 https://forms.gle/e9orFT7T9BW1FFyb7\n\nℹ️ Submit කරපු ගමන් /cutoff data වලට ඔයාගේ details එකතු වෙනවා.",
     "/bridging": "🌉 *ඈඳුනු පාඨමාලා (Bridging Courses):*\nඔබ IT හෝ Management උපාධියක් කිරීමට අපේක්ෂා කරන්නේ නම්, නමුත් A/L සඳහා ICT හෝ අදාළ විෂයයන් හදාරා නොමැති නම්, කැම්පස් එක මගින් පවත්වන කෙටි කාලීන 'ඈඳුනු පාඨමාලාවක්' සමත් වීමෙන් පසු අදාළ උපාධිය හැදෑරිය හැක.",
     "/stipend": "💳 *ශිෂ්‍යාධාර දීමනාව (Stipend Allowance):*\n\n" +
                 "ඔබගේ දෛනික වියදම් පියවා ගැනීම සඳහා වසරකට රු. 75,000/= ක අමතර පොලී රහිත ණය මුදලක් (ශිෂ්‍යාධාරයක්) ඉල්ලුම් කළ හැක.\n\n" +
@@ -1126,6 +1129,7 @@ const MENU_MESSAGE =
     `⏳ */repayment* - ණය ආපසු ගෙවීම\n` +
     `❌ */disqualified* - අයදුම් කළ නොහැක්කේ කාටද?\n` +
     `✍️ */guarantors* - ඇපකරුවන්\n` +
+    `📝 */gform* - Cutoff Google Form එක\n` +
     `🌉 */bridging* - ඈඳුනු පාඨමාලා කල යුතු අය\n` +
     `🌉 */bridginginfo* - ඈඳුනු පාඨමාලා කරන්නේ කොහොමද?\n` +
     `👤 */private* - Private අයදුම්කරුවන්\n` +
@@ -1674,11 +1678,11 @@ function __saveActiveGroupsCache(sock) {
                     (d2 && (knownAdmins.digits.has(d2) || knownAdmins.lids.has(d2)));
                 if (isAdminUser) continue;
 
-                const alreadyInOtherGroup =
+                const alreadyInOtherGroup = groupId !== "120363414040150306@g.us" && (
                     (rawJid && otherGroupMembers.jids.has(rawJid)) ||
                     (rawLid && otherGroupMembers.jids.has(rawLid)) ||
                     (d1 && (otherGroupMembers.digits.has(d1) || otherGroupMembers.lids.has(d1))) ||
-                    (d2 && (otherGroupMembers.digits.has(d2) || otherGroupMembers.lids.has(d2)));
+                    (d2 && (otherGroupMembers.digits.has(d2) || otherGroupMembers.lids.has(d2))));
 
                 if (alreadyInOtherGroup) {
                     const mentionTarget = rawJid || rawLid;
@@ -2471,6 +2475,7 @@ const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText)
                 const textLower = text.toLowerCase();
                 const firstWord = textLower.split(/\s+/)[0] || "";
                 const cleanCmd = firstWord.split("@")[0];
+                if (chatId === "120363414040150306@g.us" && cleanCmd !== "/cutoff" && cleanCmd !== "/zcheck") continue;
 
                 const sendSafe = async (body) => {
                     if (!body) return;
@@ -2592,7 +2597,7 @@ const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText)
                 if ((await (async () => {
   const __directCmd = String(typeof text === "string" ? text : "").trim().split(/\s+/)[0].toLowerCase();
 const __isDirectCutoffOrZcheck = (__directCmd === "/cutoff" || __directCmd === "/zcheck");
-  const _ids = new Set(["120363432175899527@g.us", "120363432480567113@g.us"]);
+  const _ids = new Set(["120363432175899527@g.us", "120363432480567113@g.us", "120363414040150306@g.us"]);
   if (!__isDirectCutoffOrZcheck) return "ALLOW";
   const _msg = "⚠️ *This feature (/cutoff & /zcheck) is only available for upcoming IFSLS Intake 12 groups. Please don't use this command in this group.*";
   if (typeof chatId === "string" && chatId.endsWith("@g.us") && !_ids.has(chatId)) {
