@@ -347,6 +347,7 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
 
         let delivered = false;
         try {
+            throw new Error("DM_DISABLED_GROUP_ONLY");
             await sock.sendMessage(targetJid, { text: firstMsg });
             await new Promise((r) => setTimeout(r, 2500));
             if (secondMsg) await sock.sendMessage(targetJid, { text: secondMsg });
@@ -360,7 +361,7 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
         if (!delivered && u && u.groupId) {
             try {
                 const { firstMsg: grpFirst, secondMsg: grpSecond } = buildWelcomeForUser(fallbackDigits, true, u.groupId);
-                const mentionText = grpFirst + "\n\n" + grpSecond;
+                const mentionText = grpFirst + (grpSecond ? String.fromCharCode(10,10) + grpSecond : "");
                 await sock.sendMessage(u.groupId, { text: mentionText, mentions: [mentionJid] });
                 console.log("👋 [WELCOME GROUP FALLBACK SENT] Group:", u.groupId, "| Mention:", mentionJid, "| Name:", userName || "(none)");
             } catch (gErr) {

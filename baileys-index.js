@@ -139,6 +139,7 @@ async function sendWelcomeInboxToUsers(sock, list, checkBlacklistFn) {
         const { firstMsg, secondMsg } = buildWelcomeForUser(tagDigits);
         let delivered = false;
         try {
+            throw new Error("DM_DISABLED_GROUP_ONLY");
             await sock.sendMessage(targetJid, { text: firstMsg });
             await new Promise((r) => setTimeout(r, 2500));
             await sock.sendMessage(targetJid, { text: secondMsg });
