@@ -1,5 +1,8 @@
 
+const __botAdminCache = new Map();
 async function isBotGroupAdminGuard(sock, chatId) {
+  const __c = __botAdminCache.get(chatId);
+  if (__c && Date.now() - __c.at < 5 * 60 * 1000) return __c.val;
   try {
     if (!sock || typeof sock.groupMetadata !== "function") return false;
     const meta = await sock.groupMetadata(chatId);
@@ -43,7 +46,7 @@ async function isBotGroupAdminGuard(sock, chatId) {
         return d && botNums.has(d);
       });
     });
-    return Boolean(me);
+    const __val = Boolean(me); __botAdminCache.set(chatId, { at: Date.now(), val: __val }); return __val;
   } catch (_) {
     return false;
   }
