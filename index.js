@@ -2684,6 +2684,12 @@ const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText)
                     continue;
                 }
 
+                if (cleanCmd === "/nytest") {
+                    if (chatId !== "120363431402119738@g.us") continue;
+                    try { await require("./newYearWish").sendNewYearWishTo(sock, chatId); } catch (e) { console.error("[NEWYEAR TEST] failed", e?.message || e); await replyText("❌ Test failed: " + (e?.message || e)); }
+                    continue;
+                }
+
                 if (cleanCmd === "/ap") {
                     const __apIds = new Set(["120363432175899527@g.us","120363432480567113@g.us","120363414040150306@g.us","120363431402119738@g.us"]);
                     if (String(chatId).endsWith("@g.us") && !__apIds.has(chatId)) { await replyText("⚠️ *This feature (/ap) is only available for IFSLS Intake 12 and Appeal groups.*"); continue; }

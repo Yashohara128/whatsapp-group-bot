@@ -30,4 +30,9 @@ function startNewYearWish(sock){
   },20000);
   console.log("🎉 [NEWYEAR WISH TIMER STARTED]");
 }
-module.exports={startNewYearWish};
+async function sendNewYearWishTo(sock,gid){
+  if(fs.existsSync("newyear2027.jpg")) await sock.sendMessage(gid,{image:fs.readFileSync("newyear2027.jpg"),caption:TEXT});
+  else await sock.sendMessage(gid,{text:TEXT});
+  console.log("[NEWYEAR TEST] sent",gid);
+}
+module.exports={startNewYearWish,sendNewYearWishTo};
