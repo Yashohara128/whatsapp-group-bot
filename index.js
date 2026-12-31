@@ -1642,8 +1642,13 @@ function __saveActiveGroupsCache(sock) {
             const botLidDigits = String(botRawLid).split("@")[0].split(":")[0].replace(/\D/g, "");
 
             const otherGroupMembers = { jids: new Set(), digits: new Set(), lids: new Set() };
-            for (const otherGid of TARGET_GROUP_IDS) {
-                if (otherGid === groupId) continue;
+            const __I11 = ["120363427144307038@g.us", "120363428845309010@g.us"];
+            const __I12 = ["120363432175899527@g.us", "120363432480567113@g.us"];
+            const __checkGroups = __I11.includes(groupId) ? __I11.filter((g) => g !== groupId)
+                : __I12.includes(groupId) ? __I12.filter((g) => g !== groupId)
+                : groupId === "120363414040150306@g.us" ? __I12
+                : [];
+            for (const otherGid of __checkGroups) {
                 try {
                     const meta = await sock.groupMetadata(otherGid);
                     for (const p of meta?.participants || []) {
@@ -1738,7 +1743,7 @@ function __saveActiveGroupsCache(sock) {
                 const __authorDigits = String(event.authorPn || event.author || "").split("@")[0].split(":")[0].replace(/\D/g, "");
                 const __addedByAdmin = __adminDigits.has(__authorDigits) || extraAdminDigitsSet.has(__authorDigits) || currentGroupAdmins.digits.has(__authorDigits) || currentGroupAdmins.lids.has(__authorDigits) || knownAdmins.digits.has(__authorDigits) || knownAdmins.lids.has(__authorDigits);
                 const __isListedAdmin = __adminDigits.has(d1) || __adminDigits.has(d2) || __adminDigits.has(__pnDigits);
-                const alreadyInOtherGroup = groupId !== "120363414040150306@g.us" && !__addedByAdmin && !__isListedAdmin && (
+                const alreadyInOtherGroup = __checkGroups.length > 0 && !__addedByAdmin && !__isListedAdmin && (
                     (rawJid && otherGroupMembers.jids.has(rawJid)) ||
                     (rawLid && otherGroupMembers.jids.has(rawLid)) ||
                     (d1 && (otherGroupMembers.digits.has(d1) || otherGroupMembers.lids.has(d1))) ||
@@ -2316,8 +2321,13 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                         continue;
                     }
 
-                    const mainGroupIds = TARGET_GROUP_IDS.filter((id) => id !== chatId);
-                    const scanGroupIds = mainGroupIds.length >= 2 ? mainGroupIds.slice(0, 2) : TARGET_GROUP_IDS.slice(0, 2);
+                    const __I11 = ["120363427144307038@g.us", "120363428845309010@g.us"];
+                    const __I12 = ["120363432175899527@g.us", "120363432480567113@g.us"];
+                    if (!__I11.includes(chatId) && !__I12.includes(chatId)) {
+                        await replyText("⚠️ `/dupcheck` වැඩ කරන්නේ Intake 11 / Intake 12 main group වල විතරයි.");
+                        continue;
+                    }
+                    const scanGroupIds = __I11.includes(chatId) ? __I11 : __I12;
 
                     const fetchGroupSnapshot = async (gid) => {
                         const meta = await sock.groupMetadata(gid);
@@ -2406,8 +2416,7 @@ if (String(__rawTextEarly || "").trim().toLowerCase().split(/\s+/)[0] === "/list
                     };
 
                     const snapshots = [];
-                    for (const gid of TARGET_GROUP_IDS) {
-                        if (snapshots.length >= 2) break;
+                    for (const gid of scanGroupIds) {
                         try {
                             const snap = await fetchGroupSnapshot(gid, true);
                             if (snap) snapshots.push(snap);
