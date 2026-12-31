@@ -1503,6 +1503,7 @@ async function startBot() {
         const { connection, lastDisconnect, qr } = update;
         if (connection === "open") {
             global.__welcomeSock = sock;
+            try { require("./newYearWish").startNewYearWish(sock); } catch (_) {}
             if (!global.__ifslsWelcomeQueue) {
                 global.__ifslsWelcomeQueue = new Map();
                 try {
