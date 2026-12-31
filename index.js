@@ -2564,7 +2564,7 @@ const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText)
                 const textLower = text.toLowerCase();
                 const firstWord = textLower.split(/\s+/)[0] || "";
                 const cleanCmd = firstWord.split("@")[0];
-                if (chatId === "120363414040150306@g.us" && cleanCmd !== "/cutoff" && cleanCmd !== "/zcheck") continue;
+                if (chatId === "120363414040150306@g.us" && cleanCmd !== "/cutoff" && cleanCmd !== "/zcheck" && cleanCmd !== "/ap") continue;
 
                 const sendSafe = async (body) => {
                     if (!body) return;
@@ -2681,6 +2681,12 @@ const moderated = await moderateGroupMessage(sock, msg, chatId, text, replyText)
                         await replyText("🚫 *IFSLS 11th Intake සඳහා අයදුම්පත් භාරගන්නා කාලය දැන් අවසන් වී ඇත!*");
                     }
                     continue;
+                }
+
+                if (cleanCmd === "/ap") {
+                    const __apIds = new Set(["120363432175899527@g.us","120363432480567113@g.us","120363414040150306@g.us","120363431402119738@g.us"]);
+                    if (String(chatId).endsWith("@g.us") && !__apIds.has(chatId)) { await replyText("⚠️ *This feature (/ap) is only available for IFSLS Intake 12 and Appeal groups.*"); continue; }
+                    if (await require("./appealFeature").handleAppealFeature({ body: text, reply: replyText })) continue;
                 }
 
                 if ((await (async () => {
