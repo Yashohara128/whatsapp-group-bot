@@ -1516,11 +1516,13 @@ async function startBot() {
                 global.__ifslsWelcomeTimer = setInterval(async () => {
                     const __now = Date.now();
                     for (const [__gid, __users] of global.__ifslsWelcomeQueue.entries()) {
-                        const __ready = [];
-                        for (const [__k, __u] of __users.entries()) {
-                            if (__now - (__u.queuedAt || 0) >= 30 * 60 * 1000) { __u.groupId = __u.groupId || __gid; __ready.push(__u); __users.delete(__k); }
-                        }
-                        if (__ready.length) { global.__saveWelcomeQueue(); await sendWelcomeInboxToUsers(sock, __ready, null); }
+                        if (!__users.size) continue;
+                        const __oldest = Math.min(...[...__users.values()].map(__u => __u.queuedAt || 0));
+                        if (__now - __oldest < 10 * 60 * 1000) continue;
+                        const __ready = [...__users.values()].map(__u => { __u.groupId = __u.groupId || __gid; return __u; });
+                        __users.clear();
+                        console.log("👋 [WELCOME BATCH FLUSH] Group:", __gid, "| Count:", __ready.length);
+                        global.__saveWelcomeQueue(); await sendWelcomeInboxToUsers(sock, __ready, null);
                     }
                 }, 60 * 1000);
                 console.log("⏰ [WELCOME TIMER STARTED]");
@@ -1926,7 +1928,7 @@ function __saveActiveGroupsCache(sock) {
             }
 
             if (queuedCount > 0) {
-                console.log("🕒 [WELCOME QUEUED] Group:", groupId, "| Added:", queuedCount, "| Pending:", groupQueue.size, "| Wait: 30m");
+                console.log("🕒 [WELCOME QUEUED] Group:", groupId, "| Added:", queuedCount, "| Pending:", groupQueue.size, "| Wait: 10m");
                 console.log("🕒 [WELCOME QUEUED] Group:", groupId, "| Added:", queuedCount, "| Pending:", groupQueue.size);
             }
         } catch (err) {
