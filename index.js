@@ -10,6 +10,7 @@ function getRandomWelcomeRestGapMs() {
 }
 
 const fs = require("fs");
+const { handleDmFaq } = require("./dmAutoReply");
 const { getVerifiedSpecsContext, getSpecsContextWithWebFallback } = require("./laptopSpecsDb");
 const path = require("path");
 
@@ -1988,6 +1989,7 @@ function __saveActiveGroupsCache(sock) {
                 const __m = msg;
                 const chatId = __m?.key?.remoteJid;
                 if (!chatId || chatId === "status@broadcast" || __m?.key?.fromMe) continue;
+                if (!chatId.endsWith("@g.us")) { try { if (await handleDmFaq(sock, msg)) continue; } catch (_) {} }
 // === TOPMOST_VS_BLOCK_START ===
 if (chatId.endsWith("@g.us")) {
     try {
@@ -2173,7 +2175,7 @@ async function isGroupAdminOrBot(sock, groupId, senderJid, senderLid) {
                     try { await sock.sendPresenceUpdate("composing", chatId); } catch (_) {}
                     await new Promise((r) => setTimeout(r, __delay));
                     try { await sock.sendPresenceUpdate("paused", chatId); } catch (_) {}
-                    await sock.sendMessage(chatId, { text: "ආයුබෝවන්! IFSLS Group BOT සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\nශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394" }, { quoted: __m });
+                    await sock.sendMessage(chatId, { text: "ආයුබෝවන්! IFSLS Group BOT එකට සාදරයෙන් පිළිගන්නවා ඔයාව 👋💙\n\nඅයියෝ, ඔයා අහපු එකට මට හරියටම උත්තරයක් හොයාගන්න බැරි වුණා 🥹\n\nශිෂ්‍ය ණය (IFSLS) ගැන ප්‍රශ්නයක් නම් මෙතනම අහන්න පුළුවන් හොඳේ. Sinhala, Singlish, English ඕන විදිහකට type කරන්න 😊\n\nඋදාහරණයක් විදිහට:\n- loan eka kiyda bn\n- apply karanne kohomada\n- interview eka kawadda\n- bridging karanna oneda\n- appeal karoth mokada wenne\n\nඑහෙමත් නැත්නම් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා type කරලා විස්තර ගන්න පුළුවන්, නැත්නම් group admin කෙනෙක්ට කතා කරන්නත් පුළුවන් 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394" }, { quoted: __m });
                     pmRepliedUsers.set(chatId, __now);
                     console.log("📩 [PM AUTO-REPLY SENT] To:", chatId);
                     continue;
@@ -2200,7 +2202,7 @@ async function isGroupAdminOrBot(sock, groupId, senderJid, senderLid) {
                     try { await sock.sendPresenceUpdate("composing", chatId); } catch (_) {}
                     await new Promise((resolve) => setTimeout(resolve, typingDelay));
                     try { await sock.sendPresenceUpdate("paused", chatId); } catch (_) {}
-                    await sock.sendMessage(chatId, { text: "ආයුබෝවන්! IFSLS Group BOT සමග සම්බන්ධ වීමට ස්තුතියි ඔයාට . 👋💙\n\n⚠️ කරුණාකර මෙම අංකයට පෞද්ගලික පණිවිඩ හා ණය පිලිබද විස්තර (Inbox/Direct Messages) එවීමෙන් වළකින්න.\n\nශිෂ්‍ය ණය (IFSLS) පිළිබඳ ඕනෑම ඔබට ඇති ඔනම ප්‍රශ්නයක් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා ටයිප් කරලා ලබා ගන්න පුළුවන් ලමයි නැත්නම් group admin කෙනෙක් හා සම්බන්ධ වෙන්න පුලුවන්! 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394" }, { quoted: msg });
+                    await sock.sendMessage(chatId, { text: "ආයුබෝවන්! IFSLS Group BOT එකට සාදරයෙන් පිළිගන්නවා ඔයාව 👋💙\n\nඅයියෝ, ඔයා අහපු එකට මට හරියටම උත්තරයක් හොයාගන්න බැරි වුණා 🥹\n\nශිෂ්‍ය ණය (IFSLS) ගැන ප්‍රශ්නයක් නම් මෙතනම අහන්න පුළුවන් හොඳේ. Sinhala, Singlish, English ඕන විදිහකට type කරන්න 😊\n\nඋදාහරණයක් විදිහට:\n- loan eka kiyda bn\n- apply karanne kohomada\n- interview eka kawadda\n- bridging karanna oneda\n- appeal karoth mokada wenne\n\nඑහෙමත් නැත්නම් අපේ *IFSLS Main Group* එක ඇතුළට ගිහින් */menu* කියලා type කරලා විස්තර ගන්න පුළුවන්, නැත්නම් group admin කෙනෙක්ට කතා කරන්නත් පුළුවන් 😊\n\n📞 *Admins & Contacts:*\n\n🛠️ *BOT Programmer*\n- 076 206 8122 - Yasho (Horizon Campus)\n\n🎓 *SLIIT Campus Admins*\n\n- Chathuranga — 076 120 0261\n- Yasiru — 071 087 5268\n- Vidushi — 078 621 5746\n- Manuja — 078 532 5617\n- Rusindu — 075 113 2588\n\n🎓 *Horizon Campus Admins*\n\n- Yasho — 076 206 8122\n- Lahiru — 077 375 1413\n\n🎓 *CINEC Campus Admin*\n\n- Isuru — 076 063 0712\n\n🎓 *SLTC Admin*\n\n- Suwani      | 071 197 2394" }, { quoted: msg });
                     pmRepliedUsers.set(chatId, now);
                     console.log(`📩 [SAFE PM AUTO-REPLY] Sent once (24h cooldown) to ${chatId}`);
                     continue;
