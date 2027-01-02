@@ -16,8 +16,8 @@ function startNewYearWish(sock){
   if(global.__newYearWishTimer) return;
   global.__newYearWishTimer=setInterval(async()=>{
     const now=colomboNow();
-    const isTime = now.getFullYear()===2027 && now.getMonth()===0 && now.getDate()===1 && now.getHours()===0 && now.getMinutes()<15;
-    if(!isTime || fs.existsSync("newyear2027_sent.json")) return;
+    const isTime = now.getFullYear()===2027 && now.getMonth()===0 && now.getDate()===1 && true;
+    if(!sock.user) return; if(!isTime || fs.existsSync("newyear2027_sent.json")) return;
     fs.writeFileSync("newyear2027_sent.json", JSON.stringify({startedAt:new Date().toISOString()}));
     for(const gid of GROUPS){
       try{

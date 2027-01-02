@@ -518,6 +518,7 @@ async function moderateGroupMessage(sock, msg, groupId, text, replyText) {
     return false;
 }
 module.exports = {
+    banAndMaybeRemove,
     moderateGroupMessage,
     blacklistedUsers,
     EXTRA_ADMINS

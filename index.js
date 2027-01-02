@@ -531,7 +531,7 @@ const {
     buildBotStatusReport
 } = require("./features");
 const { handleCutoffFeature } = require("./cutoffFeature");
-const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS } = require("./moderationFeature");
+const { moderateGroupMessage, blacklistedUsers, EXTRA_ADMINS, banAndMaybeRemove } = require("./moderationFeature");
 
 // === INTAKE 12 SINGLE-GROUP RULE (NON-ADMIN ONLY) ===
 const INTAKE_12_GROUP_IDS = [
@@ -1629,6 +1629,56 @@ function __saveActiveGroupsCache(sock) {
             const groupId = event?.id;
             if (!groupId || !TARGET_GROUP_IDS.includes(groupId)) return;
             if (event.action !== "add") return;
+            // Banned කෙනෙක් join වුණ ගමන් auto remove (24h ඉවර වෙනකන්)
+            try {
+                const __now = Date.now();
+                const __banTokens = new Set();
+                for (const [k, exp] of Object.entries(blacklistedUsers || {})) {
+                    if (!exp || exp <= __now) continue;
+                    const ks = String(k);
+                    __banTokens.add(ks);
+                    const kd = ks.split("@")[0].split(":")[0].replace(/\D/g, "");
+                    if (kd) __banTokens.add((ks.endsWith("@lid") ? "lid:" : "pn:") + kd);
+                }
+                if (__banTokens.size) {
+                    const __extraDigits = new Set((Array.isArray(EXTRA_ADMINS) ? EXTRA_ADMINS : []).map((x) => String(x || "").replace(/\D/g, "")));
+                    const __removedPts = new Set();
+                    for (const pt of event.participants || []) {
+                        const ids = [typeof pt === "string" ? pt : null, pt?.id, pt?.jid, pt?.lid, pt?.phoneNumber].filter(Boolean).map(String);
+                        for (const id of [...ids]) {
+                            if (id.endsWith("@lid") && sock?.signalRepository?.lidMapping?.getPNForLID) {
+                                try {
+                                    const pn = await sock.signalRepository.lidMapping.getPNForLID(id);
+                                    if (pn) ids.push(String(pn));
+                                } catch (_) {}
+                            }
+                        }
+                        const tokens = new Set();
+                        for (const id of ids) {
+                            tokens.add(id);
+                            const d = id.split("@")[0].split(":")[0].replace(/\D/g, "");
+                            if (d) tokens.add((id.endsWith("@lid") ? "lid:" : "pn:") + d);
+                        }
+                        const isExtra = [...tokens].some((t) => t.startsWith("pn:") && __extraDigits.has(t.slice(3)));
+                        if (isExtra) continue;
+                        if ([...tokens].some((t) => __banTokens.has(t))) {
+                            const removeId = ids.find((x) => x.includes("@")) || ids[0];
+                            try {
+                                await sock.groupParticipantsUpdate(groupId, [removeId], "remove");
+                                console.log("[BAN_JOIN_BLOCK] removed", removeId, "from", groupId);
+                            } catch (e) {
+                                console.error("[BAN_JOIN_BLOCK] failed", removeId, e.message);
+                            }
+                            __removedPts.add(pt);
+                        }
+                    }
+                    if (__removedPts.size) {
+                        event.participants = (event.participants || []).filter((pt) => !__removedPts.has(pt));
+                    }
+                }
+            } catch (e) {
+                console.error("[BAN_JOIN_BLOCK] error", e.message);
+            }
                 const kickedNon94 = await handleNonSriLankanOnGroupAdd(sock, groupId, event.participants || []);
                 if (Array.isArray(event.participants)) {
                     event.participants = event.participants.filter((pt) => {

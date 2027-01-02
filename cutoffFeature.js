@@ -231,7 +231,7 @@ function buildZOnlyReply(z, records) {
     .sort((a, b) => b.rows.length - a.rows.length)
     .map(({ campus, rows, st }) => {
       const mark = z >= st.avg ? "✅" : z >= st.min ? "🟡" : "❌";
-      return `• ${mark} *${campus}* _(n = ${rows.length})_ Avg: \`${fmt(st.avg)}\` | Min: \`${fmt(st.min)}\``;
+      return `• ${mark} *${campus}* _(👥 Total Student Submissions: ${rows.length})_ Avg: \`${fmt(st.avg)}\` | Min: \`${fmt(st.min)}\``;
     });
   return [
     "📈 *IFSLS Z-Score Peer Check*",
@@ -316,7 +316,7 @@ async function buildCutoffReply(query = "") {
       const yesPct = ((yes / rows.length) * 100).toFixed(1);
       const otherPct = ((other / rows.length) * 100).toFixed(1);
       return [
-        `*${idx + 1}. ${deg}* _(n = ${rows.length})_`,
+        `*${idx + 1}. ${deg}* _(👥 Total Student Submissions: ${rows.length})_`,
         ...(studentZ !== null ? [`   • *Status:* ${studentZ >= st.avg ? "✅ *OK — Strong Match*" : studentZ >= st.min ? "✅ *OK — Eligible*" : studentZ >= st.min - 0.05 ? "🟡 *Borderline*" : "❌ *Below Recorded Min*"}`] : []),
         `   • *Streams:* ${streams.join(", ") || "Not specified"}`,
         `   • *Avg:* \`${fmt(st.avg)}\` | *Min:* \`${fmt(st.min)}\` | *Max:* \`${fmt(st.max)}\``,
@@ -329,7 +329,7 @@ async function buildCutoffReply(query = "") {
     const st = calcStats(rows);
     const yes = rows.filter((r) => r.firstChoice === true).length;
     return [
-      `*${campus}* _(n = ${rows.length})_`,
+      `*${campus}* _(👥 Total Student Submissions: ${rows.length})_`,
       `   • *Avg:* \`${fmt(st.avg)}\` | *Min:* \`${fmt(st.min)}\` | *Max:* \`${fmt(st.max)}\``,
       `   • *1st Choice:* ✅ \`${((yes / rows.length) * 100).toFixed(1)}%\` (${yes}/${rows.length})`,
     ].join("\n");
@@ -351,7 +351,6 @@ async function buildCutoffReply(query = "") {
     `• *Average Z-Score:* \`${fmt(fStats.avg)}\``,
     `• *Minimum Z-Score:* \`${fmt(fStats.min)}\``,
     `• *Maximum Z-Score:* \`${fmt(fStats.max)}\``,
-    `• *All-Island Peer Average:* \`${fmt(allStats.avg)}\` _(n = ${allStats.count})_`,
     ...(multiBranch ? ["", "🏢 *Branch Breakdown:*", "━━━━━━━━━━━━━━━━━━━━━━", branchLines.join("\n\n")] : []),
     "",
     "📚 *Degrees & Peer Z-Score Breakdown:*",
